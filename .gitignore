@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+.venv/
+outputs/
+assets/avatars/
+weights/
+web/node_modules/
+web/dist/
+*.pkl
+*.mp4
+!assets/demo/*.mp4
+*.wav
+*.mp3

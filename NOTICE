@@ -1,0 +1,6 @@
+This project vendors adapted inference code for portrait motion transfer and audio lip correction.
+
+- Portrait motion modules are adapted from LivePortrait (MIT, Copyright (c) 2024 Kuaishou Visual Generation and Interaction Center). See vendor/portrait/LICENSE.
+- Lip-sync modules are adapted from MuseTalk (MIT, Copyright (c) 2024 Tencent Music Entertainment Group). See vendor/lipsync/LICENSE.
+
+Runtime does not import or execute the original MuseTalk / LiveTalking / LivePortrait repositories.

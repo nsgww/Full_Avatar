@@ -1,0 +1,20 @@
+{
+  "python_motion": "/disk/Miniconda/envs/liveportrait/bin/python",
+  "python_lipsync": "/disk/Miniconda/envs/musetalk/bin/python",
+  "python_tts": "/disk/Miniconda/envs/livetalking/bin/python",
+  "fps": 25,
+  "tts_voice": "zh-CN-YunyangNeural",
+  "use_float16": true,
+  "batch_size": 8,
+  "cpu_workers": 0,
+  "tts_workers": 4,
+  "extra_margin": 10,
+  "parsing_mode": "jaw",
+  "max_driving_seconds": 20,
+  "tts_max_chars": 48,
+  "tts_gap_ms": 280,
+  "loop_fade": 10,
+  "loop_mode": "pingpong",
+  "driving_multiplier": 1.0,
+  "retries": 3
+}

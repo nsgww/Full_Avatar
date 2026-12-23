@@ -1,0 +1,282 @@
+:root {
+  color: #241d16;
+  background: #efe7d8;
+  font-family: "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background:
+    radial-gradient(circle at top left, rgba(156, 92, 46, 0.12), transparent 28%),
+    linear-gradient(180deg, #f6f0e6 0%, #eadfcb 100%);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.page {
+  width: min(1180px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 32px 0 48px;
+}
+
+.hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: end;
+  margin-bottom: 24px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8c4b28;
+  font-size: 12px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(28px, 4vw, 42px);
+  line-height: 1.15;
+}
+
+.lead,
+.muted,
+.card-head span,
+.hero .lead {
+  color: #6d6256;
+}
+
+.lead {
+  margin-top: 10px;
+  max-width: 42rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.card {
+  min-width: 0;
+  background: rgba(255, 251, 245, 0.92);
+  border: 1px solid rgba(92, 68, 42, 0.12);
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 16px 40px rgba(72, 48, 24, 0.08);
+}
+
+.card.wide {
+  grid-column: 1 / -1;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 16px;
+}
+
+.stack {
+  display: grid;
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  border: 1px solid #d8cbb8;
+  background: #fffdf9;
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: inherit;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 220px;
+}
+
+button,
+.download {
+  border: 0;
+  border-radius: 999px;
+  background: #8c4b28;
+  color: #fff8f1;
+  padding: 11px 16px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.ghost {
+  background: transparent;
+  color: #8c4b28;
+  border: 1px solid rgba(140, 75, 40, 0.28);
+}
+
+.preview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.preview {
+  min-width: 0;
+  aspect-ratio: 4 / 5;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #1d1712;
+  display: grid;
+  place-items: center;
+  color: #d8cbb8;
+}
+
+.preview img,
+.preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #1d1712;
+}
+
+.file-name {
+  color: #6d6256;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.banner {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.banner.error {
+  background: #f8e4de;
+  color: #8a2f22;
+}
+
+.progress-block {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bar {
+  height: 10px;
+  border-radius: 999px;
+  background: #eadcc8;
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b56a3a, #8c4b28);
+}
+
+.player-block {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+
+.player-stage {
+  width: fit-content;
+  max-width: 100%;
+  max-height: min(68vh, 640px);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #1d1712;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.player-stage video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(68vh, 640px);
+  object-fit: contain;
+  background: #1d1712;
+}
+
+.job-list {
+  display: grid;
+  gap: 8px;
+}
+
+.job-item {
+  width: 100%;
+  background: #f7efe4;
+  color: #241d16;
+  border-radius: 14px;
+  justify-content: space-between;
+}
+
+@media (max-width: 860px) {
+  .hero,
+  .grid,
+  .preview-row,
+  .card-head,
+  .progress-meta {
+    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+  }
+
+  .preview {
+    aspect-ratio: 4 / 5;
+    max-height: 420px;
+  }
+
+  .hero {
+    align-items: start;
+  }
+}
