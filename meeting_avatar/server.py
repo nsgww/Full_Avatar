@@ -88,6 +88,7 @@ AB_KEYS = (
     "parsing_mode",
     "silence_close_rms",
     "silence_open_rms",
+    "loop_temporal_smooth",
     "driving_smooth_observation_variance",
     "loop_fade",
 )
@@ -119,6 +120,9 @@ def update_ab(body: dict) -> dict:
         elif key == "silence_close_rms" or key == "silence_open_rms":
             if not isinstance(value, (int, float)) or not 0 <= value <= 1:
                 raise HTTPException(400, f"{key} 必须是 0~1 的数字")
+        elif key == "loop_temporal_smooth":
+            if not isinstance(value, (int, float)) or not 0 <= value <= 0.8:
+                raise HTTPException(400, "loop_temporal_smooth 必须是 0~0.8 的数字")
         elif key == "driving_smooth_observation_variance":
             if not isinstance(value, (int, float)) or value <= 0:
                 raise HTTPException(400, f"{key} 必须是正数")
