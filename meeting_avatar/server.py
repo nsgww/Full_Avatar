@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from meeting_avatar.jobs import JOB_DIR, manager
 from meeting_avatar.pipeline import list_avatars
-from meeting_avatar.runtime import ROOT, ensure_env
+from meeting_avatar.runtime import ROOT, ensure_env, load_runtime
 
 
 AVATAR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
@@ -80,6 +81,58 @@ def _startup() -> None:
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True, "service": "MeetingAvatar"}
+
+
+AB_KEYS = (
+    "use_float16",
+    "parsing_mode",
+    "silence_close_rms",
+    "silence_open_rms",
+    "driving_smooth_observation_variance",
+    "loop_fade",
+)
+
+
+@app.get("/api/config")
+def runtime_config() -> dict:
+    cfg = load_runtime()
+    values = {key: cfg[key] for key in AB_KEYS if key in cfg}
+    return {"ab": values, "config": cfg}
+
+
+@app.put("/api/config/ab")
+def update_ab(body: dict) -> dict:
+    cfg_path = ROOT / "configs" / "runtime.json"
+    try:
+        with cfg_path.open("r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception as exc:
+        raise HTTPException(500, f"读取配置失败: {exc}")
+    for key, value in body.items():
+        if key not in AB_KEYS:
+            raise HTTPException(400, f"不支持的 A/B 参数: {key}")
+        if key == "use_float16" and not isinstance(value, bool):
+            raise HTTPException(400, "use_float16 必须是布尔值")
+        if key == "parsing_mode":
+            if value not in {"raw", "jaw", "neck"}:
+                raise HTTPException(400, "parsing_mode 只能是 raw / jaw / neck")
+        elif key == "silence_close_rms" or key == "silence_open_rms":
+            if not isinstance(value, (int, float)) or not 0 <= value <= 1:
+                raise HTTPException(400, f"{key} 必须是 0~1 的数字")
+        elif key == "driving_smooth_observation_variance":
+            if not isinstance(value, (int, float)) or value <= 0:
+                raise HTTPException(400, f"{key} 必须是正数")
+        elif key == "loop_fade":
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 60:
+                raise HTTPException(400, "loop_fade 必须是 0~60 的整数")
+        cfg[key] = value
+    try:
+        with cfg_path.open("w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except Exception as exc:
+        raise HTTPException(500, f"写入配置失败: {exc}")
+    return {"ab": {key: cfg[key] for key in AB_KEYS if key in cfg}}
 
 
 @app.get("/api/demo")

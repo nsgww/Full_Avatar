@@ -244,12 +244,12 @@ def load_or_build_coords(video_path: Path, cache_dir: Path, work_dir: Path, fing
         frame_paths = write_png_frames(frame_list, src_dir)
         from musetalk.utils.preprocessing import get_landmark_and_bbox
 
-        coord_list, frame_list = get_landmark_and_bbox(frame_paths, 0)
-        coord_list = fill_and_smooth_coords(coord_list, window=5)
+        coord_list, _ = get_landmark_and_bbox(frame_paths, 0)
+        coord_list = fill_and_smooth_coords(coord_list, window=3)
         with coord_cache.open("wb") as f:
             pickle.dump({"fingerprint": fingerprint, "coords": coord_list}, f)
     else:
-        coord_list = fill_and_smooth_coords(coord_list, window=5)
+        coord_list = fill_and_smooth_coords(coord_list, window=3)
     return coord_list, frame_list
 
 
@@ -510,7 +510,6 @@ def main() -> None:
     )
     silent_mask &= rms < args.silence_open_rms
     speech_w = np.where(silent_mask, 0.0, np.maximum(speech_w, 0.2)).astype(np.float32)
-    mouth_roi = (slice(22, 84), slice(0, 256))
     open_weights = speech_w.copy()
     closed = 0
     for i, weight in enumerate(open_weights):
