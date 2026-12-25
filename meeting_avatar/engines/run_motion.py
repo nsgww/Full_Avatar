@@ -17,30 +17,34 @@ def partial_fields(target_class, kwargs):
 def _slerp_matrix(r_a, r_b, alpha: float):
     import numpy as np
 
+    orig_shape = np.asarray(r_a).shape
+    ra_mat = np.asarray(r_a, dtype=np.float32).reshape(3, 3)
+    rb_mat = np.asarray(r_b, dtype=np.float32).reshape(3, 3)
     try:
         from scipy.spatial.transform import Rotation
 
-        ra = Rotation.from_matrix(r_a)
-        rb = Rotation.from_matrix(r_b)
+        ra = Rotation.from_matrix(ra_mat)
+        rb = Rotation.from_matrix(rb_mat)
         rot_vec_a = ra.as_rotvec()
         rot_vec_b = rb.as_rotvec()
         diff = rot_vec_b - rot_vec_a
-        return Rotation.from_rotvec(rot_vec_a + alpha * diff).as_matrix().astype(np.float32)
+        out = Rotation.from_rotvec(rot_vec_a + alpha * diff).as_matrix()
     except Exception:
-        m = (1.0 - alpha) * r_a + alpha * r_b
+        m = (1.0 - alpha) * ra_mat + alpha * rb_mat
         u, _, vt = np.linalg.svd(m)
         proj = u @ vt
         if np.linalg.det(proj) < 0:
             u = u.copy()
             u[:, -1] *= -1.0
             proj = u @ vt
-        return proj.astype(np.float32)
+        out = proj
+    return out.astype(np.float32).reshape(orig_shape)
 
 
 def _rotation_angle_deg(r_a, r_b) -> float:
     import numpy as np
 
-    m = r_a.T @ r_b
+    m = np.asarray(r_a, dtype=np.float32).reshape(3, 3).T @ np.asarray(r_b, dtype=np.float32).reshape(3, 3)
     value = float(np.clip((np.trace(m) - 1.0) * 0.5, -1.0, 1.0))
     return float(np.degrees(np.arccos(value)))
 
@@ -86,15 +90,18 @@ def build_seamless_template(pipeline, driving_path: str, fps: int, fade: int, sm
             smooth_var,
         )
         for i in range(n):
-            template["motion"][i]["exp"] = exp_s[i].detach().cpu().numpy().astype(np.float32)
-            template["motion"][i]["t"] = t_s[i].detach().cpu().numpy().astype(np.float32)
+            exp_shape = template["motion"][i]["exp"].shape
+            t_shape = template["motion"][i]["t"].shape
+            r_shape = template["motion"][i]["R"].shape
+            template["motion"][i]["exp"] = exp_s[i].detach().cpu().numpy().astype(np.float32).reshape(exp_shape)
+            template["motion"][i]["t"] = t_s[i].detach().cpu().numpy().astype(np.float32).reshape(t_shape)
             r_mat = r_s[i].detach().cpu().numpy().astype(np.float32)
-            u, _, vt = np.linalg.svd(r_mat)
+            u, _, vt = np.linalg.svd(r_mat.reshape(3, 3))
             proj = u @ vt
             if np.linalg.det(proj) < 0:
                 u[:, -1] *= -1.0
                 proj = u @ vt
-            template["motion"][i]["R"] = proj.astype(np.float32)
+            template["motion"][i]["R"] = proj.astype(np.float32).reshape(r_shape)
 
     fade = max(0, min(int(fade), max(0, n // 6)))
     min_len = max(50, n // 3)
@@ -141,14 +148,21 @@ def build_seamless_template(pipeline, driving_path: str, fps: int, fade: int, sm
     loop_motion = []
     loop_eyes = []
     loop_lip = []
+    r_shape = motion[0]["R"].shape
+    exp_shape = motion[0]["exp"].shape
+    t_shape = motion[0]["t"].shape
     c_eyes_all = template["c_eyes_lst"]
     c_lip_all = template["c_lip_lst"]
     for ia, ib, alpha in loop_weights:
         ma, mb = motion[ia], motion[ib]
         item = dict(ma)
-        item["R"] = _slerp_matrix(r_arr[ia], r_arr[ib], alpha) if alpha < 1.0 else r_arr[ib].copy()
-        item["exp"] = ((1.0 - alpha) * np.asarray(ma["exp"], dtype=np.float32) + alpha * np.asarray(mb["exp"], dtype=np.float32)).astype(np.float32)
-        item["t"] = ((1.0 - alpha) * t_arr[ia] + alpha * t_arr[ib]).astype(np.float32)
+        r_blend = _slerp_matrix(r_arr[ia], r_arr[ib], alpha) if alpha < 1.0 else r_arr[ib].copy()
+        item["R"] = r_blend.reshape(r_shape)
+        item["kp"] = np.array(ma["kp"], dtype=np.float32, copy=True).reshape(np.asarray(ma["kp"]).shape)
+        item["exp"] = (
+            (1.0 - alpha) * np.asarray(ma["exp"], dtype=np.float32) + alpha * np.asarray(mb["exp"], dtype=np.float32)
+        ).astype(np.float32).reshape(exp_shape)
+        item["t"] = ((1.0 - alpha) * t_arr[ia] + alpha * t_arr[ib]).astype(np.float32).reshape(t_shape)
         loop_motion.append(item)
         ea = np.asarray(c_eyes_all[ia], dtype=np.float32)
         eb = np.asarray(c_eyes_all[ib], dtype=np.float32)
