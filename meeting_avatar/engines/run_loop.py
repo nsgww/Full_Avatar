@@ -91,11 +91,21 @@ def choose_loop_window(frames: list) -> tuple[int, int]:
     best = (0, n - 1)
     best_score = 1e18
     descs = map_threads(descriptor, frames)
+    consec = [
+        float(np.mean(np.abs(descs[i] - descs[i + 1])))
+        for i in range(max(0, n - 1))
+    ]
     for start in range(start_limit):
         for end in range(max(end_begin, start + min_len), n):
             wrap = float(np.mean(np.abs(descs[end] - descs[start])))
-            # Prefer longer windows when wrap scores are close.
-            score = wrap - 0.004 * (end - start)
+            interior = float(np.mean(consec[start:end])) if end > start else 0.0
+            edge = 0.0
+            if start < len(consec):
+                edge += consec[start]
+            if end - 1 < len(consec) and end > 0:
+                edge += consec[end - 1]
+            # Prefer longer windows, but avoid jumpy heads/tails and large wraps.
+            score = wrap + 0.45 * interior + 0.20 * edge - 0.004 * (end - start)
             if score < best_score:
                 best_score = score
                 best = (start, end)
@@ -104,7 +114,9 @@ def choose_loop_window(frames: list) -> tuple[int, int]:
 
 def crossfade_loop(frames: list, fade: int) -> list:
     n = len(frames)
-    fade = max(2, min(fade, n // 4))
+    if fade < 2 or n < 4:
+        return frames
+    fade = min(fade, n // 4)
     out = []
     for i in range(n - fade):
         if i < fade:
@@ -126,7 +138,7 @@ def main() -> None:
     parser.add_argument("--output", required=True)
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--fps", type=int, default=25)
-    parser.add_argument("--fade", type=int, default=10)
+    parser.add_argument("--fade", type=int, default=0)
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -136,7 +148,7 @@ def main() -> None:
     frames = read_video_bgr(Path(args.video))
     if len(frames) < 8:
         raise RuntimeError(f"not enough frames in {args.video}")
-    frames = smooth_jump_cuts(frames)
+    # Optical-flow inserts smear irises. Pose smoothing already happens in motion.
     start, end = choose_loop_window(frames)
     trimmed = frames[start : end + 1]
     looped = crossfade_loop(trimmed, args.fade)

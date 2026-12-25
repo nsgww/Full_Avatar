@@ -24,6 +24,7 @@ from .utils.crop import prepare_paste_back, paste_back
 from .utils.io import load_image_rgb, load_video, resize_to_limit, dump, load
 from .utils.helper import mkdir, basename, dct2device, is_video, is_template, remove_suffix, is_image, is_square_video, calc_motion_multiplier
 from .utils.filter import smooth
+from .utils.retargeting_utils import calc_eye_close_ratio
 from .utils.rprint import rlog as log
 # from .utils.viz import viz_lmk
 from .live_portrait_wrapper import LivePortraitWrapper
@@ -75,6 +76,41 @@ class LivePortraitPipeline(object):
 
         return template_dct
 
+    @staticmethod
+    def _project_rotation(R):
+        mat = np.asarray(R, dtype=np.float32).reshape(3, 3)
+        u, _, vt = np.linalg.svd(mat)
+        proj = u @ vt
+        if np.linalg.det(proj) < 0:
+            u = u.copy()
+            u[:, -1] *= -1.0
+            proj = u @ vt
+        return proj.astype(np.float32).reshape(np.asarray(R).shape)
+
+    def _smooth_image_driving(self, driving_template_dct, c_d_eyes_lst, device, observation_variance):
+        motion = driving_template_dct.get("motion") or []
+        if len(motion) < 3:
+            return c_d_eyes_lst
+        r_lst = [np.asarray(item["R"], dtype=np.float32) for item in motion]
+        t_lst = [np.asarray(item["t"], dtype=np.float32) for item in motion]
+        r_smooth = smooth(r_lst, r_lst[0].shape, device, observation_variance)
+        t_smooth = smooth(t_lst, t_lst[0].shape, device, observation_variance)
+        for i, item in enumerate(motion):
+            item["R"] = self._project_rotation(r_smooth[i].detach().cpu().numpy()).reshape(r_lst[i].shape).astype(np.float32)
+            item["t"] = t_smooth[i].detach().cpu().numpy().astype(np.float32).reshape(t_lst[i].shape)
+        # Keep two-frame blinks. Only replace isolated spikes that disagree with both neighbors.
+        eyes = [np.asarray(c, dtype=np.float32).copy() for c in c_d_eyes_lst]
+        cleaned = [e.copy() for e in eyes]
+        for i in range(1, len(eyes) - 1):
+            prev_v = float(np.mean(eyes[i - 1]))
+            cur_v = float(np.mean(eyes[i]))
+            next_v = float(np.mean(eyes[i + 1]))
+            if abs(cur_v - prev_v) > 0.12 and abs(cur_v - next_v) > 0.12 and abs(prev_v - next_v) < 0.08:
+                cleaned[i] = 0.5 * (eyes[i - 1] + eyes[i + 1])
+        driving_template_dct["c_eyes_lst"] = cleaned
+        log("Smoothed driving pose and despiked eye ratios for image-source animation.")
+        return cleaned
+
     def execute(self, args: ArgumentConfig):
         # for convenience
         inf_cfg = self.live_portrait_wrapper.inference_cfg
@@ -84,6 +120,7 @@ class LivePortraitPipeline(object):
         ######## load source input ########
         flag_is_source_video = False
         source_fps = None
+        source_lmk = None
         if is_image(args.source):
             flag_is_source_video = False
             img_rgb = load_image_rgb(args.source)
@@ -168,11 +205,25 @@ class LivePortraitPipeline(object):
             I_d_lst = self.live_portrait_wrapper.prepare_videos(driving_rgb_crop_256x256_lst)
             driving_template_dct = self.make_motion_template(I_d_lst, c_d_eyes_lst, c_d_lip_lst, output_fps=output_fps)
 
+            if (not flag_is_source_video) and flag_is_driving_video:
+                c_d_eyes_lst = self._smooth_image_driving(
+                    driving_template_dct,
+                    c_d_eyes_lst,
+                    self.live_portrait_wrapper.device,
+                    inf_cfg.driving_smooth_observation_variance,
+                )
             wfp_template = remove_suffix(args.driving) + '.pkl'
             dump(wfp_template, driving_template_dct)
             log(f"Dump motion template to {wfp_template}")
         else:
             raise Exception(f"{args.driving} does not exist!")
+        if flag_load_from_template and (not flag_is_source_video) and flag_is_driving_video:
+            c_d_eyes_lst = self._smooth_image_driving(
+                driving_template_dct,
+                c_d_eyes_lst,
+                self.live_portrait_wrapper.device,
+                inf_cfg.driving_smooth_observation_variance,
+            )
         if not flag_is_driving_video:
             c_d_eyes_lst = c_d_eyes_lst*n_frames
             c_d_lip_lst = c_d_lip_lst*n_frames
@@ -271,6 +322,14 @@ class LivePortraitPipeline(object):
 
             if inf_cfg.flag_pasteback and inf_cfg.flag_do_crop and inf_cfg.flag_stitching:
                 mask_ori_float = prepare_paste_back(inf_cfg.mask_crop, crop_info['M_c2o'], dsize=(source_rgb_lst[0].shape[1], source_rgb_lst[0].shape[0]))
+
+        source_eye_open = None
+        drive_eye_open = None
+        if source_lmk is not None:
+            source_eye_open = float(np.mean(calc_eye_close_ratio(source_lmk[None])))
+        if flag_is_driving_video and c_d_eyes_lst:
+            drive_vals = [float(np.mean(np.asarray(c, dtype=np.float32))) for c in c_d_eyes_lst]
+            drive_eye_open = float(np.median(drive_vals)) if drive_vals else None
 
         ######## animate ########
         if flag_is_driving_video or (flag_is_source_video and not flag_is_driving_video):
@@ -393,7 +452,13 @@ class LivePortraitPipeline(object):
                     t_new = x_s_info['t']
 
             t_new[..., 2].fill_(0)  # zero tz
+            keep_source_expr = getattr(inf_cfg, "flag_keep_source_lip", False)
+            if keep_source_expr:
+                # Lock the whole portrait expression, including eyes. Driving eye
+                # keypoints do not match a stylized source and smear the lids.
+                delta_new = x_s_info["exp"].clone()
             x_d_i_new = scale_new * (x_c_s @ R_new + delta_new) + t_new
+            x_locked = None
 
             if inf_cfg.flag_relative_motion and inf_cfg.driving_option == "expression-friendly" and not flag_is_source_video and flag_is_driving_video:
                 if i == 0:
@@ -402,6 +467,31 @@ class LivePortraitPipeline(object):
                     # motion_multiplier *= inf_cfg.driving_multiplier
                 x_d_diff = (x_d_i_new - x_d_0_new) * motion_multiplier
                 x_d_i_new = x_d_diff + x_s
+
+            if (
+                keep_source_expr
+                and source_lmk is not None
+                and flag_is_driving_video
+                and source_eye_open is not None
+                and drive_eye_open is not None
+            ):
+                drive_ratio = float(np.mean(np.asarray(c_d_eyes_lst[i], dtype=np.float32)))
+                rel_open = drive_ratio / max(drive_eye_open, 1e-4)
+                # Keep the portrait eyes while the driver is open. Retarget only a
+                # real blink, mapped onto the source eye-open ratio.
+                if rel_open < 0.82:
+                    c_s_eyes = calc_eye_close_ratio(source_lmk[None])
+                    target = max(0.0, source_eye_open * max(rel_open, 0.0))
+                    combined_eye_ratio_tensor = torch.tensor(
+                        [[float(c_s_eyes[0, 0]), float(c_s_eyes[0, 1]), target]],
+                        dtype=torch.float32,
+                        device=device,
+                    )
+                    eyes_delta = self.live_portrait_wrapper.retarget_eye(x_s, combined_eye_ratio_tensor)
+                    x_d_i_new = x_d_i_new + eyes_delta
+
+            if keep_source_expr:
+                x_locked = x_d_i_new.clone()
 
             # Algorithm 1:
             if not inf_cfg.flag_stitching and not inf_cfg.flag_eye_retargeting and not inf_cfg.flag_lip_retargeting:
@@ -446,9 +536,11 @@ class LivePortraitPipeline(object):
                     x_d_i_new = self.live_portrait_wrapper.stitching(x_s, x_d_i_new)
 
             x_d_i_new = x_s + (x_d_i_new - x_s) * inf_cfg.driving_multiplier
-            # Close the mouth only after pose/expression transfer, so head motion stays
-            # as strong as standalone LivePortrait while later TTS lip-sync owns the mouth.
-            if getattr(inf_cfg, "flag_force_close_lip", False) and source_lmk is not None:
+            if x_locked is not None:
+                # Restore the whole locked+blinked keypoint set. Mixing stitched
+                # eyes with an unstitched face is what broke the lids.
+                x_d_i_new = x_s + (x_locked - x_s) * inf_cfg.driving_multiplier
+            elif getattr(inf_cfg, "flag_force_close_lip", False) and source_lmk is not None:
                 closed_lip_ratio = self.live_portrait_wrapper.calc_combined_lip_ratio([0.0], source_lmk)
                 lip_delta_closed = self.live_portrait_wrapper.retarget_lip(x_d_i_new, closed_lip_ratio)
                 x_d_i_new = x_d_i_new + lip_delta_closed

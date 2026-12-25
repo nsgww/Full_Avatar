@@ -36,6 +36,67 @@ from meeting_avatar.accel import (  # noqa: E402
 from meeting_avatar.media import mux_aligned, probe_duration  # noqa: E402
 
 
+def frame_rms(wav_path: Path, fps: int, n_frames: int) -> np.ndarray:
+    import librosa
+
+    audio, sr = librosa.load(str(wav_path), sr=16000)
+    hop = sr / float(fps)
+    rms = np.zeros(n_frames, dtype=np.float32)
+    for i in range(n_frames):
+        start = int(round(i * hop))
+        end = int(round((i + 1) * hop))
+        seg = audio[start:end]
+        rms[i] = float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
+    return rms
+
+
+def speech_mix_weights(
+    rms: np.ndarray,
+    close_thr: float,
+    open_thr: float,
+    min_silence: int,
+    fade_frames: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    n = len(rms)
+    silent = np.zeros(n, dtype=bool)
+    speaking = bool(n and rms[0] > open_thr)
+    for i, value in enumerate(rms):
+        if speaking:
+            if value < close_thr:
+                speaking = False
+        elif value > open_thr:
+            speaking = True
+        silent[i] = not speaking
+
+    i = 0
+    min_silence = max(1, int(min_silence))
+    while i < n:
+        if not silent[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and silent[j]:
+            j += 1
+        if (j - i) < min_silence:
+            silent[i:j] = False
+        i = j
+
+    target = (~silent).astype(np.float32)
+    fade_frames = max(1, int(fade_frames))
+    step = 1.0 / float(fade_frames)
+    weights = np.zeros(n, dtype=np.float32)
+    if n:
+        weights[0] = target[0]
+    for i in range(1, n):
+        if weights[i - 1] < target[i]:
+            weights[i] = min(float(target[i]), float(weights[i - 1]) + step)
+        elif weights[i - 1] > target[i]:
+            weights[i] = max(float(target[i]), float(weights[i - 1]) - step)
+        else:
+            weights[i] = weights[i - 1]
+    return weights, silent
+
+
 def run(cmd):
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
@@ -206,6 +267,10 @@ def main() -> None:
     parser.add_argument("--extra-margin", type=int, default=10)
     parser.add_argument("--parsing-mode", default="jaw")
     parser.add_argument("--loop-mode", default="pingpong", choices=["forward", "pingpong"])
+    parser.add_argument("--silence-close-rms", type=float, default=0.008)
+    parser.add_argument("--silence-open-rms", type=float, default=0.018)
+    parser.add_argument("--silence-min-frames", type=int, default=1)
+    parser.add_argument("--silence-fade-frames", type=int, default=1)
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -415,6 +480,31 @@ def main() -> None:
         blended_frames[index] = frame
     blend_pool.shutdown(wait=True)
     print(f"TIME blend_join={time.time() - t0:.2f}s")
+
+    rms = frame_rms(Path(args.audio), args.fps, target_frames)
+    speech_w, silent_mask = speech_mix_weights(
+        rms,
+        close_thr=args.silence_close_rms,
+        open_thr=args.silence_open_rms,
+        min_silence=args.silence_min_frames,
+        fade_frames=args.silence_fade_frames,
+    )
+    closed = 0
+    for i, weight in enumerate(speech_w):
+        if weight >= 0.999:
+            continue
+        ori = frame_cycle[i % len(frame_cycle)]
+        gen = blended_frames[i]
+        if weight <= 0.001:
+            blended_frames[i] = ori
+        else:
+            mix = weight * gen.astype(np.float32) + (1.0 - weight) * ori.astype(np.float32)
+            blended_frames[i] = np.clip(mix, 0, 255).astype(np.uint8)
+        closed += 1
+    print(
+        f"SILENCE closed_or_faded={closed} silent={int(silent_mask.sum())} "
+        f"frames={target_frames} close_rms={args.silence_close_rms} open_rms={args.silence_open_rms}"
+    )
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -26,6 +26,42 @@ def _first_float(text: str) -> float:
     raise RuntimeError(f"no numeric ffprobe value in: {text!r}")
 
 
+def probe_fps(path: Path) -> float:
+    proc = subprocess.run(
+        [
+            "ffprobe", "-v", "quiet",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=avg_frame_rate,r_frame_rate",
+            "-of", "json",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    raw = proc.stdout
+    start = raw.find("{")
+    if start < 0:
+        raise RuntimeError(f"ffprobe fps missing for {path}")
+    info = json.loads(raw[start:])
+    stream = (info.get("streams") or [{}])[0]
+
+    def _parse_rate(text: str) -> float:
+        text = (text or "").strip()
+        if not text or text == "0/0":
+            return 0.0
+        if "/" in text:
+            num, den = text.split("/", 1)
+            den_v = float(den)
+            return float(num) / den_v if den_v else 0.0
+        return float(text)
+
+    fps = _parse_rate(stream.get("avg_frame_rate", "")) or _parse_rate(stream.get("r_frame_rate", ""))
+    if fps <= 0:
+        raise RuntimeError(f"invalid fps for {path}")
+    return fps
+
+
 def probe_duration(path: Path) -> float:
     proc = subprocess.run(
         [

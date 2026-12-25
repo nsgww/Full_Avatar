@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from meeting_avatar.accel import ffmpeg_threads_args, runtime_env
-from meeting_avatar.media import probe_duration, probe_stream_info
+from meeting_avatar.media import probe_duration, probe_fps, probe_stream_info
 from meeting_avatar.minutes import clean_minutes, split_minutes
 from meeting_avatar.retry import retry_call
 from meeting_avatar.runtime import ROOT, avatar_dir, load_runtime
@@ -38,30 +38,53 @@ def run_cmd_retry(cmd, *, times: int, label: str) -> None:
 
 def trim_driving(src: Path, dst: Path, max_seconds: float, fps: int) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    run_cmd([
+    tmp = dst.with_name(dst.stem + ".trim.tmp.mp4")
+    cmd = [
         "ffmpeg", "-y", "-v", "error",
         *ffmpeg_threads_args(),
         "-i", str(src),
         "-t", str(max_seconds),
-        "-r", str(fps),
         "-an",
-        str(dst),
-    ])
+    ]
+    # Output -r duplicates frames when the clip is already at the target fps.
+    try:
+        src_fps = probe_fps(src)
+    except Exception:
+        src_fps = 0.0
+    if src_fps <= 0 or abs(src_fps - float(fps)) > 0.15:
+        cmd += ["-vf", f"fps={fps}"]
+    else:
+        # Keep source frames. Re-encoding with CFR would fill timestamp gaps
+        # by duplicating frames, which later reads as jump cuts.
+        cmd += ["-vsync", "0"]
+    cmd += [
+        "-c:v", "libx264", "-preset", "fast", "-crf", "15",
+        "-pix_fmt", "yuv420p",
+        str(tmp),
+    ]
+    run_cmd(cmd)
+    tmp.replace(dst)
 
 
 def normalize_portrait(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
+    src_resolved = src.resolve()
+    dst_resolved = dst.resolve()
     suffix = src.suffix.lower()
+    if src_resolved == dst_resolved and suffix in {".jpg", ".jpeg"}:
+        return
     if suffix in {".jpg", ".jpeg"}:
         shutil.copy2(src, dst)
         return
+    tmp = dst.with_name(dst.stem + ".norm.tmp.jpg")
     run_cmd([
         "ffmpeg", "-y", "-v", "error",
         *ffmpeg_threads_args(),
         "-i", str(src),
         "-frames:v", "1",
-        str(dst),
+        str(tmp),
     ])
+    tmp.replace(dst)
 
 
 def build_loop(avatar_id: str, progress: ProgressFn = None) -> Path:
@@ -82,7 +105,7 @@ def build_loop(avatar_id: str, progress: ProgressFn = None) -> Path:
             "--output", str(loop_dst),
             "--work-dir", str(loop_work),
             "--fps", str(cfg["fps"]),
-            "--fade", str(cfg.get("loop_fade", 10)),
+            "--fade", str(cfg.get("loop_fade", 0)),
         ],
         times=int(cfg.get("retries", 3)),
         label="build-loop",
@@ -215,6 +238,10 @@ def speak(
             "--extra-margin", str(cfg["extra_margin"]),
             "--parsing-mode", cfg["parsing_mode"],
             "--loop-mode", str(cfg.get("loop_mode", "pingpong")),
+            "--silence-close-rms", str(cfg.get("silence_close_rms", 0.008)),
+            "--silence-open-rms", str(cfg.get("silence_open_rms", 0.018)),
+            "--silence-min-frames", str(cfg.get("silence_min_frames", 1)),
+            "--silence-fade-frames", str(cfg.get("silence_fade_frames", 1)),
         ]
         if cfg.get("use_float16"):
             lip_cmd.append("--use-float16")

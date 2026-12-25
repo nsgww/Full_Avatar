@@ -60,7 +60,7 @@ def main() -> None:
         animation_region="all",
     )
     inference_cfg = partial_fields(InferenceConfig, anim.__dict__)
-    inference_cfg.flag_keep_source_lip = False
+    inference_cfg.flag_keep_source_lip = True
     inference_cfg.flag_normalize_lip = False
     inference_cfg.flag_force_close_lip = True
     inference_cfg.flag_keep_source_scale = True
