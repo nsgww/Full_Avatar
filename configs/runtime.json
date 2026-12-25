@@ -13,12 +13,12 @@
   "max_driving_seconds": 20,
   "tts_max_chars": 48,
   "tts_gap_ms": 280,
-  "loop_fade": 0,
+  "loop_fade": 10,
   "loop_mode": "pingpong",
   "driving_multiplier": 1.0,
-  "silence_close_rms": 0.008,
-  "silence_open_rms": 0.018,
-  "silence_min_frames": 1,
-  "silence_fade_frames": 1,
+  "silence_close_rms": 0.003,
+  "silence_open_rms": 0.008,
+  "silence_min_frames": 3,
+  "silence_fade_frames": 4,
   "retries": 3
 }

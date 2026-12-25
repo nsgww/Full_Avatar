@@ -148,7 +148,7 @@ def main() -> None:
     frames = read_video_bgr(Path(args.video))
     if len(frames) < 8:
         raise RuntimeError(f"not enough frames in {args.video}")
-    # Optical-flow inserts smear irises. Pose smoothing already happens in motion.
+    frames = smooth_jump_cuts(frames)
     start, end = choose_loop_window(frames)
     trimmed = frames[start : end + 1]
     looped = crossfade_loop(trimmed, args.fade)

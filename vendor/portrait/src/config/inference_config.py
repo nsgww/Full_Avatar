@@ -54,8 +54,8 @@ class InferenceConfig(PrintableConfig):
     source_max_dim: int = 1280 # the max dim of height and width of source image or video
     source_division: int = 2 # make sure the height and width of source image or video can be divided by this number
     animation_region: Literal["exp", "pose", "lip", "eyes", "all"] = "all" # the region where the animation was performed, "exp" means the expression, "pose" means the head pose
-    flag_keep_source_lip: bool = True  # lock idle expression to the portrait; keep pose and retarget blinks
-    flag_force_close_lip: bool = True  # close mouth on every frame before audio lip-sync
+    flag_keep_source_lip: bool = False  # keep driving expression before closing the mouth for audio lip-sync
+    flag_force_close_lip: bool = True  # close mouth after transfer so audio lip-sync starts from a closed base
     flag_keep_source_scale: bool = True  # do not copy driving camera-distance scale onto a still portrait
 
     # NOT EXPORTED PARAMS

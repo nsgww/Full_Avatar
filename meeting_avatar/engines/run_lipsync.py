@@ -267,10 +267,10 @@ def main() -> None:
     parser.add_argument("--extra-margin", type=int, default=10)
     parser.add_argument("--parsing-mode", default="jaw")
     parser.add_argument("--loop-mode", default="pingpong", choices=["forward", "pingpong"])
-    parser.add_argument("--silence-close-rms", type=float, default=0.008)
-    parser.add_argument("--silence-open-rms", type=float, default=0.018)
-    parser.add_argument("--silence-min-frames", type=int, default=1)
-    parser.add_argument("--silence-fade-frames", type=int, default=1)
+    parser.add_argument("--silence-close-rms", type=float, default=0.003)
+    parser.add_argument("--silence-open-rms", type=float, default=0.008)
+    parser.add_argument("--silence-min-frames", type=int, default=3)
+    parser.add_argument("--silence-fade-frames", type=int, default=4)
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -281,12 +281,11 @@ def main() -> None:
     vendor = root / "vendor" / "lipsync"
     sys.path.insert(0, str(vendor))
 
-    from musetalk.models.unet import PositionalEncoding, UNet
+    from musetalk.models.unet import UNet
     from musetalk.models.vae import VAE
     from musetalk.utils.audio_processor import AudioProcessor
     from musetalk.utils.blending import get_crop_box, get_image_blending
     from musetalk.utils.face_parsing import FaceParsing
-    from musetalk.utils.utils import datagen
 
     work_dir = Path(args.work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -308,14 +307,11 @@ def main() -> None:
         model_path=str(weight_root / "musetalkV15" / "unet.pth"),
         device=device,
     )
-    pe = PositionalEncoding(d_model=384)
     timesteps = torch.tensor([0], device=device)
 
     if args.use_float16:
-        pe = pe.half()
         vae.vae = vae.vae.half()
         unet.model = unet.model.half()
-    pe = pe.to(device)
     vae.vae = vae.vae.to(device)
     unet.model = unet.model.to(device)
     weight_dtype = unet.model.dtype
@@ -355,10 +351,11 @@ def main() -> None:
     crops = []
     for bbox, frame in zip(coord_list, frame_list):
         x1, y1, x2, y2 = bbox
-        y2 = min(y2 + args.extra_margin, frame.shape[0])
-        x1 = max(0, x1)
-        y1 = max(0, y1)
-        x2 = min(frame.shape[1], x2)
+        margin = args.extra_margin
+        x1 = max(0, x1 - margin)
+        y1 = max(0, y1 - margin)
+        x2 = min(frame.shape[1], x2 + margin)
+        y2 = min(frame.shape[0], y2 + margin)
         crop_frame = frame[y1:y2, x1:x2]
         if crop_frame.size == 0:
             continue
@@ -423,14 +420,6 @@ def main() -> None:
         print(f"TIME masks={time.time() - t0:.2f}s frames={len(materials)}")
     material_cycle = expand_cycle(materials)
 
-    gen = datagen(
-        whisper_chunks=whisper_chunks,
-        vae_encode_latents=latent_cycle,
-        batch_size=args.batch_size,
-        delay_frame=0,
-        device=device,
-    )
-
     res_frame_list = []
     blended_frames = [None] * target_frames
     total = int(np.ceil(float(len(whisper_chunks)) / args.batch_size))
@@ -448,9 +437,13 @@ def main() -> None:
 
     t0 = time.time()
     produced = 0
-    for whisper_batch, latent_batch in tqdm(gen, total=total, desc="lipsync"):
-        audio_feature_batch = pe(whisper_batch.to(device))
-        latent_batch = latent_batch.to(device=device, dtype=unet.model.dtype)
+    for batch_start in tqdm(range(0, len(whisper_chunks), args.batch_size), total=total, desc="lipsync"):
+        audio_feature_batch = whisper_chunks[batch_start : batch_start + args.batch_size].to(
+            device=device, dtype=weight_dtype
+        )
+        latent_batch = torch.cat(
+            latent_cycle[batch_start : batch_start + args.batch_size], dim=0
+        ).to(device=device, dtype=unet.model.dtype)
         pred_latents = unet.model(
             latent_batch, timesteps, encoder_hidden_states=audio_feature_batch
         ).sample

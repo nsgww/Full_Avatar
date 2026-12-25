@@ -90,7 +90,7 @@ class VAE():
         """
         with torch.no_grad():
             init_latent_dist = self.vae.encode(image.to(self.vae.dtype)).latent_dist
-        init_latents = self.scaling_factor * init_latent_dist.sample()
+        init_latents = self.scaling_factor * init_latent_dist.mode()
         return init_latents
     
     def decode_latents(self, latents):
