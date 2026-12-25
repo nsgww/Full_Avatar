@@ -21,6 +21,7 @@ def main() -> None:
     parser.add_argument("--output", required=True)
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--driving-multiplier", type=float, default=1.0)
+    parser.add_argument("--driving-smooth-observation-variance", type=float, default=3e-7)
     args = parser.parse_args()
 
     root = Path(os.environ["MEETING_AVATAR_ROOT"])
@@ -57,6 +58,7 @@ def main() -> None:
         flag_eye_retargeting=False,
         driving_option="expression-friendly",
         driving_multiplier=args.driving_multiplier,
+        driving_smooth_observation_variance=args.driving_smooth_observation_variance,
         animation_region="all",
     )
     inference_cfg = partial_fields(InferenceConfig, anim.__dict__)

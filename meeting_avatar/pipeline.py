@@ -144,6 +144,8 @@ def prepare_avatar(
             "--output", str(motion_dst),
             "--work-dir", str(motion_work),
             "--driving-multiplier", str(cfg.get("driving_multiplier", 1.0)),
+            "--driving-smooth-observation-variance",
+            str(cfg.get("driving_smooth_observation_variance", 3e-7)),
         ],
         times=int(cfg.get("retries", 3)),
         label="prepare-motion",

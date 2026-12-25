@@ -281,8 +281,8 @@ def main() -> None:
     parser.add_argument("--extra-margin", type=int, default=10)
     parser.add_argument("--parsing-mode", default="jaw")
     parser.add_argument("--loop-mode", default="pingpong", choices=["forward", "pingpong"])
-    parser.add_argument("--silence-close-rms", type=float, default=0.008)
-    parser.add_argument("--silence-open-rms", type=float, default=0.018)
+    parser.add_argument("--silence-close-rms", type=float, default=0.02)
+    parser.add_argument("--silence-open-rms", type=float, default=0.04)
     parser.add_argument("--silence-min-frames", type=int, default=3)
     parser.add_argument("--silence-fade-frames", type=int, default=3)
     args = parser.parse_args()
@@ -504,6 +504,12 @@ def main() -> None:
         min_silence=args.silence_min_frames,
         fade_frames=args.silence_fade_frames,
     )
+    silent_mask &= rms < args.silence_open_rms
+    speech_w = np.where(silent_mask, 0.0, np.maximum(speech_w, 0.2)).astype(np.float32)
+    speech_w[: min(3, target_frames)] = 0.0
+    speech_w[max(0, target_frames - 3) :] = 0.0
+    silent_mask[: min(3, target_frames)] = True
+    silent_mask[max(0, target_frames - 3) :] = True
     mouth_roi = (slice(22, 84), slice(0, 256))
     open_weights = speech_w.copy()
     for i in range(1, target_frames - 1):
@@ -523,7 +529,7 @@ def main() -> None:
             continue
         gen_roi = blended_frames[i][mouth_roi].astype(np.float32)
         gen_deviation = np.abs(gen_roi - ref_roi).mean()
-        if gen_deviation > 1.4:
+        if gen_deviation > 1.0:
             open_weights[i] = 0.0
     closed = 0
     for i, weight in enumerate(open_weights):
