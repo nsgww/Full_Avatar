@@ -106,6 +106,7 @@ def build_loop(avatar_id: str, progress: ProgressFn = None) -> Path:
             "--work-dir", str(loop_work),
             "--fps", str(cfg["fps"]),
             "--fade", str(cfg.get("loop_fade", 0)),
+            "--temporal-smooth", str(cfg.get("loop_temporal_smooth", 0.0)),
         ],
         times=int(cfg.get("retries", 3)),
         label="build-loop",

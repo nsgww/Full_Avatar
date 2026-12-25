@@ -132,6 +132,23 @@ def crossfade_loop(frames: list, fade: int) -> list:
     return out
 
 
+def temporal_smooth(frames: list, strength: float) -> list:
+    if strength <= 0 or len(frames) < 3:
+        return frames
+    alpha = min(0.8, float(strength))
+    n = len(frames)
+    out = []
+    for i, frame in enumerate(frames):
+        if i == 0 or i == n - 1:
+            out.append(frame)
+            continue
+        prev_frame, next_frame = frames[i - 1], frames[i + 1]
+        avg = (0.5 * prev_frame.astype(np.float32) + 0.5 * next_frame.astype(np.float32))
+        blended = (1.0 - alpha) * frame.astype(np.float32) + alpha * avg
+        out.append(np.clip(blended, 0, 255).astype(np.uint8))
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--video", required=True)
@@ -139,6 +156,7 @@ def main() -> None:
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--fps", type=int, default=25)
     parser.add_argument("--fade", type=int, default=0)
+    parser.add_argument("--temporal-smooth", type=float, default=0.0)
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -151,14 +169,15 @@ def main() -> None:
     frames = smooth_jump_cuts(frames)
     start, end = choose_loop_window(frames)
     trimmed = frames[start : end + 1]
-    looped = crossfade_loop(trimmed, args.fade)
+    smoothed = temporal_smooth(trimmed, args.temporal_smooth)
+    looped = crossfade_loop(smoothed, args.fade)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     encode_frames_bgr(looped, out, args.fps, crf=15)
     wrap = frame_delta(looped[-1], looped[0])
     print(
         f"LOOP frames_in={len(frames)} window={start}:{end} "
-        f"frames_out={len(looped)} wrap={wrap:.3f} -> {out}"
+        f"frames_out={len(looped)} wrap={wrap:.3f} temporal_smooth={args.temporal_smooth} -> {out}"
     )
 
 

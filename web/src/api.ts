@@ -18,8 +18,25 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
+export interface RuntimeConfig {
+  ab: Record<string, string | number | boolean>
+  config: Record<string, string | number | boolean>
+}
+
 export function fetchAvatars(): Promise<{ avatars: Avatar[] }> {
   return request('/api/avatars')
+}
+
+export function fetchConfig(): Promise<RuntimeConfig> {
+  return request('/api/config')
+}
+
+export function updateAb(patch: Record<string, string | number | boolean>): Promise<{ ab: Record<string, string | number | boolean> }> {
+  return request('/api/config/ab', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
 }
 
 export function fetchJobs(): Promise<{ jobs: Job[] }> {

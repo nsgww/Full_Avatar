@@ -2,13 +2,51 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   blobFromUrl,
   fetchAvatars,
+  fetchConfig,
   fetchDemo,
   fetchJob,
   fetchJobs,
   submitPrepare,
   submitSpeak,
+  updateAb,
 } from './api'
 import type { Avatar, Job } from './types'
+
+type AbValue = string | number | boolean
+type AbKey = 'use_float16' | 'parsing_mode' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
+
+const AB_OPTIONS: { key: AbKey; label: string; hint: string; values: { value: AbValue; label: string }[] }[] = [
+  {
+    key: 'use_float16',
+    label: '半精度推理',
+    hint: '关闭后口型细节更柔和，速度略慢',
+    values: [{ value: true, label: 'FP16' }, { value: false, label: 'FP32' }],
+  },
+  {
+    key: 'parsing_mode',
+    label: '面部解析',
+    hint: '对比下颌贴合效果',
+    values: [{ value: 'jaw', label: 'jaw' }, { value: 'raw', label: 'raw' }, { value: 'neck', label: 'neck' }],
+  },
+  {
+    key: 'loop_temporal_smooth',
+    label: '动作平滑',
+    hint: '数值越大越稳，过高会变绵软',
+    values: [{ value: 0, label: '关闭' }, { value: 0.2, label: '轻' }, { value: 0.35, label: '标准' }, { value: 0.5, label: '强' }],
+  },
+  {
+    key: 'silence_close_rms',
+    label: '静音闭嘴阈值',
+    hint: '偏低保留轻声，偏高静音更干净',
+    values: [{ value: 0.006, label: '灵敏' }, { value: 0.008, label: '标准' }, { value: 0.012, label: '严格' }],
+  },
+  {
+    key: 'silence_open_rms',
+    label: '开口阈值',
+    hint: '与闭嘴阈值配对使用',
+    values: [{ value: 0.014, label: '灵敏' }, { value: 0.018, label: '标准' }, { value: 0.025, label: '严格' }],
+  },
+]
 
 const STATUS_LABEL: Record<Job['status'], string> = {
   queued: '排队中',
@@ -41,6 +79,8 @@ export default function App() {
   const [downloadUrl, setDownloadUrl] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [ab, setAb] = useState<Record<string, AbValue>>({})
+  const [abBusy, setAbBusy] = useState(false)
 
   const selectedAvatar = useMemo(
     () => avatars.find((item) => item.avatar_id === avatarId) ?? null,
@@ -63,7 +103,23 @@ export default function App() {
         setMinutes((current) => current || demo.minutes)
       })
       .catch((err: Error) => setError(err.message))
+    fetchConfig()
+      .then((cfg) => setAb(cfg.ab))
+      .catch(() => setAb({}))
   }, [])
+
+  async function changeAb(key: AbKey, value: AbValue) {
+    setAbBusy(true)
+    setError('')
+    try {
+      const res = await updateAb({ [key]: value })
+      setAb(res.ab)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '参数更新失败')
+    } finally {
+      setAbBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!portraitFile) {
@@ -199,7 +255,7 @@ export default function App() {
         </button>
       </header>
 
-      {error ? <div className="banner error">{error}</div> : null}
+      {error ? <div className="banner error" role="alert">{error}</div> : null}
 
       <main className="grid">
         <section className="card">
@@ -232,13 +288,15 @@ export default function App() {
             </label>
             <div className="preview-row">
               <div className="preview">
+                <div className="preview-label">人像照片</div>
                 {portraitPreview || selectedAvatar?.portrait_url ? (
                   <img src={portraitPreview || selectedAvatar?.portrait_url} alt="人像预览" />
                 ) : (
-                  <span>照片预览</span>
+                  <span className="preview-empty">照片预览</span>
                 )}
               </div>
               <div className="preview">
+                <div className="preview-label">头部动作</div>
                 {drivingPreview || selectedAvatar?.loop_url ? (
                   <video
                     src={drivingPreview || selectedAvatar?.loop_url}
@@ -249,7 +307,7 @@ export default function App() {
                     controls
                   />
                 ) : (
-                  <span>动作预览</span>
+                  <span className="preview-empty">动作预览</span>
                 )}
               </div>
             </div>
@@ -303,8 +361,40 @@ export default function App() {
 
         <section className="card wide">
           <div className="card-head">
+            <h2>效果对比</h2>
+            <span>调整后重新提交播报即可生效；动作平滑需重建形象</span>
+          </div>
+          <div className="ab-grid">
+            {AB_OPTIONS.map((item) => (
+              <div className="ab-item" key={item.key}>
+                <div className="ab-copy">
+                  <strong>{item.label}</strong>
+                  <span>{item.hint}</span>
+                </div>
+                <div className="segmented" role="group" aria-label={item.label}>
+                  {item.values.map((opt) => (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      className={ab[item.key] === opt.value ? 'active' : ''}
+                      disabled={abBusy || Object.keys(ab).length === 0}
+                      onClick={() => changeAb(item.key, opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card wide">
+          <div className="card-head">
             <h2>任务进度</h2>
-            <span>{activeJob ? `${TYPE_LABEL[activeJob.type]} · ${STATUS_LABEL[activeJob.status]}` : '等待提交'}</span>
+                <span className={`status-pill pill-${activeJob?.status || 'idle'}`}>
+              {activeJob ? `${TYPE_LABEL[activeJob.type]} · ${STATUS_LABEL[activeJob.status]}` : '等待提交'}
+            </span>
           </div>
           {activeJob ? (
             <div className="progress-block">
@@ -345,11 +435,18 @@ export default function App() {
           <div className="job-list">
             {jobs.length === 0 ? <p className="muted">还没有任务。</p> : null}
             {jobs.map((job) => (
-              <button type="button" key={job.id} className="job-item" onClick={() => openJob(job)}>
-                <span>
-                  {TYPE_LABEL[job.type]} · {job.avatar_id}
+              <button
+                type="button"
+                key={job.id}
+                className={`job-item ${activeJob?.id === job.id ? 'selected' : ''}`}
+                onClick={() => openJob(job)}
+              >
+                <span className="job-main">
+                  <span className="job-type">{TYPE_LABEL[job.type]}</span>
+                  <span className="job-avatar">{job.avatar_id}</span>
                 </span>
-                <span>
+                <span className="job-meta">
+                  <span className={`status-dot status-${job.status}`} />
                   {STATUS_LABEL[job.status]} · {job.progress}%
                 </span>
               </button>
