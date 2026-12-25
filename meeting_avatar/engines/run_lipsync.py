@@ -367,7 +367,8 @@ def main() -> None:
     if not crops:
         raise RuntimeError("no usable face frames in motion loop video")
 
-    latent_key = f"{args.extra_margin}|{hashlib.md5(repr(kept_coords).encode('utf-8')).hexdigest()}|{int(args.use_float16)}"
+    latent_key = f"v3|{args.extra_margin}|{hashlib.md5(repr(kept_coords).encode('utf-8')).hexdigest()}|{int(args.use_float16)}"
+    print(f"LIPSYNC_CACHE_VERSION v3 kept_frames={len(kept_frames)}")
     latent_cache = cache_dir / "latents.pt"
     input_latent_list = None
     if latent_cache.exists():
@@ -404,6 +405,7 @@ def main() -> None:
     frame_cycle = expand_cycle(kept_frames)
     coord_cycle = expand_cycle(kept_coords)
     latent_cycle = expand_cycle(input_latent_list)
+    print(f"LIPSYNC_CYCLE target_frames={target_frames} frames={len(frame_cycle)} latents={len(latent_cycle)}")
     print(f"cycle mode={args.loop_mode} base={len(kept_frames)} expanded={len(frame_cycle)}")
 
     coord_sig = hashlib.md5(repr(kept_coords).encode("utf-8")).hexdigest()
@@ -438,15 +440,21 @@ def main() -> None:
     t0 = time.time()
     produced = 0
     for batch_start in tqdm(range(0, len(whisper_chunks), args.batch_size), total=total, desc="lipsync"):
-        audio_feature_batch = whisper_chunks[batch_start : batch_start + args.batch_size].to(
+        batch_end = min(batch_start + args.batch_size, len(whisper_chunks))
+        audio_feature_batch = whisper_chunks[batch_start:batch_end].to(
             device=device, dtype=weight_dtype
         )
         latent_batch = torch.cat(
-            latent_cycle[batch_start : batch_start + args.batch_size], dim=0
+            [latent_cycle[idx % len(latent_cycle)] for idx in range(batch_start, batch_end)], dim=0
         ).to(device=device, dtype=unet.model.dtype)
         pred_latents = unet.model(
             latent_batch, timesteps, encoder_hidden_states=audio_feature_batch
         ).sample
+        if audio_feature_batch.shape[0] != pred_latents.shape[0]:
+            raise RuntimeError(
+                f"lipsync batch mismatch: audio={audio_feature_batch.shape[0]} "
+                f"latent={pred_latents.shape[0]} at {batch_start}:{batch_end}"
+            )
         recon = vae.decode_latents(pred_latents)
         for res_frame in recon:
             if produced >= target_frames:
