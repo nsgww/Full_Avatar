@@ -164,11 +164,10 @@ def main() -> None:
     frames = read_video_bgr(Path(args.video))
     if len(frames) < 8:
         raise RuntimeError(f"not enough frames in {args.video}")
-    frames = smooth_jump_cuts(frames)
-    start, end = choose_loop_window(frames)
-    trimmed = frames[start : end + 1]
-    looped = crossfade_loop(trimmed, args.fade)
-    looped = temporal_smooth(looped, args.temporal_smooth)
+    # motion_base.mp4 is already built as a closed loop in motion-coefficient space.
+    # Keep its exact frames in order so no pixel crossfade can reintroduce a seam.
+    start, end = 0, len(frames) - 1
+    looped = frames
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     encode_frames_bgr(looped, out, args.fps, crf=15)
