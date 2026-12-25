@@ -14,7 +14,7 @@
   "tts_max_chars": 48,
   "tts_gap_ms": 280,
   "loop_fade": 10,
-  "loop_temporal_smooth": 0.35,
+  "loop_temporal_smooth": 0.0,
   "loop_mode": "forward",
   "driving_multiplier": 1.0,
   "driving_smooth_observation_variance": 1e-6,

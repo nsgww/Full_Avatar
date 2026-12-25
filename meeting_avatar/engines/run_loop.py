@@ -24,33 +24,24 @@ def face_crop(frame: np.ndarray) -> np.ndarray:
 
 
 def descriptor(frame: np.ndarray) -> np.ndarray:
-    small = cv2.resize(face_crop(frame), (64, 64), interpolation=cv2.INTER_AREA)
-    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    return gray
+    face = cv2.resize(face_crop(frame), (64, 64), interpolation=cv2.INTER_AREA)
+    face_gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    full = cv2.resize(frame, (32, 32), interpolation=cv2.INTER_AREA)
+    full_gray = cv2.cvtColor(full, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return np.concatenate([face_gray.ravel(), full_gray.ravel() * 0.6])
 
 
 def frame_delta(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.mean(np.abs(descriptor(a) - descriptor(b))))
 
 
-def flow_blend(a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
-    gray_a = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
-    gray_b = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)
-    flow_ab = cv2.calcOpticalFlowFarneback(gray_a, gray_b, None, 0.5, 3, 21, 3, 5, 1.1, 0)
-    flow_ba = cv2.calcOpticalFlowFarneback(gray_b, gray_a, None, 0.5, 3, 21, 3, 5, 1.1, 0)
-    h, w = gray_a.shape
-    grid_x, grid_y = np.meshgrid(np.arange(w), np.arange(h))
-    map_ax = (grid_x + flow_ab[..., 0] * t).astype(np.float32)
-    map_ay = (grid_y + flow_ab[..., 1] * t).astype(np.float32)
-    map_bx = (grid_x + flow_ba[..., 0] * (1.0 - t)).astype(np.float32)
-    map_by = (grid_y + flow_ba[..., 1] * (1.0 - t)).astype(np.float32)
-    warp_a = cv2.remap(a, map_ax, map_ay, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    warp_b = cv2.remap(b, map_bx, map_by, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    blended = (1.0 - t) * warp_a.astype(np.float32) + t * warp_b.astype(np.float32)
+def crossfade_blend(a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
+    alpha = 0.5 - 0.5 * np.cos(np.pi * t)
+    blended = (1.0 - alpha) * a.astype(np.float32) + alpha * b.astype(np.float32)
     return np.clip(blended, 0, 255).astype(np.uint8)
 
 
-def smooth_jump_cuts(frames: list, max_insert: int = 3) -> list:
+def smooth_jump_cuts(frames: list, max_insert: int = 4) -> list:
     if len(frames) < 3:
         return frames
     descs = map_threads(descriptor, frames)
@@ -59,25 +50,24 @@ def smooth_jump_cuts(frames: list, max_insert: int = 3) -> list:
         dtype=np.float32,
     )
     median = float(np.median(deltas))
-    threshold = max(float(np.percentile(deltas, 98)), 4.0 * median, median + 1.6)
+    threshold = max(float(np.percentile(deltas, 92)), 3.0 * median, median + 1.0)
     jobs = []
+    steps_map = {}
     for i, delta in enumerate(deltas):
         if delta > threshold:
-            steps = min(max_insert, max(1, int(round(delta / max(threshold, 1e-3))) - 1))
+            steps = min(max_insert, max(2, int(round(delta / max(threshold, 1e-3)))))
+            steps_map[i] = steps
             for s in range(1, steps + 1):
                 jobs.append((i, s / float(steps + 1)))
-    blended = map_threads(lambda job: flow_blend(frames[job[0]], frames[job[0] + 1], job[1]), jobs) if jobs else []
+    blended = map_threads(lambda job: crossfade_blend(frames[job[0]], frames[job[0] + 1], job[1]), jobs) if jobs else []
     blend_iter = iter(blended)
     out = [frames[0]]
     inserted = 0
-    job_i = 0
     for i, delta in enumerate(deltas):
-        if delta > threshold:
-            steps = min(max_insert, max(1, int(round(delta / max(threshold, 1e-3))) - 1))
-            for _ in range(steps):
+        if i in steps_map:
+            for _ in range(steps_map[i]):
                 out.append(next(blend_iter))
                 inserted += 1
-                job_i += 1
         out.append(frames[i + 1])
     print(f"SMOOTH jumps_threshold={threshold:.3f} inserted={inserted} frames={len(frames)}->{len(out)}")
     return out
@@ -91,21 +81,32 @@ def choose_loop_window(frames: list) -> tuple[int, int]:
     best = (0, n - 1)
     best_score = 1e18
     descs = map_threads(descriptor, frames)
-    consec = [
-        float(np.mean(np.abs(descs[i] - descs[i + 1])))
-        for i in range(max(0, n - 1))
-    ]
+    consec = np.array(
+        [float(np.mean(np.abs(descs[i] - descs[i + 1]))) for i in range(max(0, n - 1))],
+        dtype=np.float32,
+    )
+    median = float(np.median(consec)) if len(consec) else 0.0
     for start in range(start_limit):
         for end in range(max(end_begin, start + min_len), n):
             wrap = float(np.mean(np.abs(descs[end] - descs[start])))
-            interior = float(np.mean(consec[start:end])) if end > start else 0.0
+            interior_vals = consec[start:end]
+            interior = float(np.mean(interior_vals)) if len(interior_vals) else 0.0
+            peak = float(np.max(interior_vals)) if len(interior_vals) else 0.0
+            top3 = float(np.mean(np.sort(interior_vals)[-3:])) if len(interior_vals) >= 3 else peak
             edge = 0.0
             if start < len(consec):
                 edge += consec[start]
             if end - 1 < len(consec) and end > 0:
                 edge += consec[end - 1]
-            # Prefer longer windows, but avoid jumpy heads/tails and large wraps.
-            score = wrap + 0.45 * interior + 0.20 * edge - 0.004 * (end - start)
+            # Penalize internal cut peaks heavily so the chosen loop stays continuous.
+            score = (
+                wrap
+                + 0.35 * interior
+                + 0.20 * edge
+                + 1.2 * max(0.0, peak - 2.0 * median)
+                + 0.6 * max(0.0, top3 - 2.0 * median)
+                - 0.004 * (end - start)
+            )
             if score < best_score:
                 best_score = score
                 best = (start, end)
@@ -139,11 +140,8 @@ def temporal_smooth(frames: list, strength: float) -> list:
     n = len(frames)
     out = []
     for i, frame in enumerate(frames):
-        if i == 0 or i == n - 1:
-            out.append(frame)
-            continue
-        prev_frame, next_frame = frames[i - 1], frames[i + 1]
-        avg = (0.5 * prev_frame.astype(np.float32) + 0.5 * next_frame.astype(np.float32))
+        prev_frame, next_frame = frames[(i - 1) % n], frames[(i + 1) % n]
+        avg = 0.5 * prev_frame.astype(np.float32) + 0.5 * next_frame.astype(np.float32)
         blended = (1.0 - alpha) * frame.astype(np.float32) + alpha * avg
         out.append(np.clip(blended, 0, 255).astype(np.uint8))
     return out
@@ -169,8 +167,8 @@ def main() -> None:
     frames = smooth_jump_cuts(frames)
     start, end = choose_loop_window(frames)
     trimmed = frames[start : end + 1]
-    smoothed = temporal_smooth(trimmed, args.temporal_smooth)
-    looped = crossfade_loop(smoothed, args.fade)
+    looped = crossfade_loop(trimmed, args.fade)
+    looped = temporal_smooth(looped, args.temporal_smooth)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     encode_frames_bgr(looped, out, args.fps, crf=15)
