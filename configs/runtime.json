@@ -17,8 +17,8 @@
   "loop_mode": "forward",
   "driving_multiplier": 1.0,
   "driving_smooth_observation_variance": 1e-6,
-  "silence_close_rms": 0.02,
-  "silence_open_rms": 0.04,
+  "silence_close_rms": 0.008,
+  "silence_open_rms": 0.018,
   "silence_min_frames": 3,
   "silence_fade_frames": 3,
   "retries": 3

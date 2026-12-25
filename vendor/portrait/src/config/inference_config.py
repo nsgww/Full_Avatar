@@ -56,6 +56,7 @@ class InferenceConfig(PrintableConfig):
     animation_region: Literal["exp", "pose", "lip", "eyes", "all"] = "all" # the region where the animation was performed, "exp" means the expression, "pose" means the head pose
     flag_keep_source_lip: bool = False  # keep driving expression before closing the mouth for audio lip-sync
     flag_force_close_lip: bool = True  # close mouth after transfer so audio lip-sync starts from a closed base
+    flag_lock_lower_face: bool = False  # keep source jaw/cheek/lip expression so the audio lip-sync base stays closed
     flag_keep_source_scale: bool = True  # do not copy driving camera-distance scale onto a still portrait
 
     # NOT EXPORTED PARAMS

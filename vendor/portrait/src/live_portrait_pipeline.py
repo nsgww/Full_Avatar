@@ -392,6 +392,11 @@ class LivePortraitPipeline(object):
                     t_new = x_s_info['t']
 
             t_new[..., 2].fill_(0)  # zero tz
+            if getattr(inf_cfg, "flag_lock_lower_face", False):
+                # Keep the source jaw/cheek/lip expression so motion_base has a
+                # closed, static mouth while upper-face expression and pose stay driven.
+                for idx in (1, 2, 3, 4, 5, 6, 8, 9, 12, 14, 17, 19, 20):
+                    delta_new[:, idx, :] = x_s_info["exp"][:, idx, :]
             x_d_i_new = scale_new * (x_c_s @ R_new + delta_new) + t_new
 
             if inf_cfg.flag_relative_motion and inf_cfg.driving_option == "expression-friendly" and not flag_is_source_video and flag_is_driving_video:
@@ -444,7 +449,7 @@ class LivePortraitPipeline(object):
                     x_d_i_new = self.live_portrait_wrapper.stitching(x_s, x_d_i_new)
 
             x_d_i_new = x_s + (x_d_i_new - x_s) * inf_cfg.driving_multiplier
-            if getattr(inf_cfg, "flag_force_close_lip", False) and source_lmk is not None:
+            if getattr(inf_cfg, "flag_force_close_lip", False) and source_lmk is not None and not getattr(inf_cfg, "flag_lock_lower_face", False):
                 closed_lip_ratio = self.live_portrait_wrapper.calc_combined_lip_ratio([0.0], source_lmk)
                 lip_delta_closed = self.live_portrait_wrapper.retarget_lip(x_d_i_new, closed_lip_ratio)
                 x_d_i_new = x_d_i_new + lip_delta_closed

@@ -65,6 +65,7 @@ def main() -> None:
     inference_cfg.flag_keep_source_lip = False
     inference_cfg.flag_normalize_lip = False
     inference_cfg.flag_force_close_lip = True
+    inference_cfg.flag_lock_lower_face = True
     inference_cfg.flag_keep_source_scale = True
     inference_cfg.flag_lip_retargeting = False
     crop_cfg = partial_fields(CropConfig, anim.__dict__)
