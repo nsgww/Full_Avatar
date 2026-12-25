@@ -48,8 +48,6 @@ def trim_driving(src: Path, dst: Path, max_seconds: float, fps: int) -> None:
         # Always normalize to constant frame rate. VFR inputs played with -vsync 0
         # retain irregular PTS gaps that downstream readers resample into repeated frames.
         "-vf", f"fps={fps}",
-        "-r", str(fps),
-        "-fps_mode", "cfr",
         "-c:v", "libx264", "-preset", "fast", "-crf", "15",
         "-pix_fmt", "yuv420p",
         str(tmp),
