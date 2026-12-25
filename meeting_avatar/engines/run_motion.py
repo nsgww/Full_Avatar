@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("--driving", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--work-dir", required=True)
+    parser.add_argument("--fps", type=float, default=25.0)
     parser.add_argument("--driving-multiplier", type=float, default=1.0)
     parser.add_argument("--driving-smooth-observation-variance", type=float, default=3e-7)
     args = parser.parse_args()
@@ -71,6 +72,7 @@ def main() -> None:
     crop_cfg = partial_fields(CropConfig, anim.__dict__)
 
     pipeline = LivePortraitPipeline(inference_cfg=inference_cfg, crop_cfg=crop_cfg)
+    inference_cfg.output_fps = int(round(args.fps))
     wfp, _ = pipeline.execute(anim)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

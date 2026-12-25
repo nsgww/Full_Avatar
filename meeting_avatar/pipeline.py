@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from meeting_avatar.accel import ffmpeg_threads_args, runtime_env
-from meeting_avatar.media import probe_duration, probe_fps, probe_stream_info
+from meeting_avatar.media import probe_duration, probe_stream_info
 from meeting_avatar.minutes import clean_minutes, split_minutes
 from meeting_avatar.retry import retry_call
 from meeting_avatar.runtime import ROOT, avatar_dir, load_runtime
@@ -45,19 +45,11 @@ def trim_driving(src: Path, dst: Path, max_seconds: float, fps: int) -> None:
         "-i", str(src),
         "-t", str(max_seconds),
         "-an",
-    ]
-    # Output -r duplicates frames when the clip is already at the target fps.
-    try:
-        src_fps = probe_fps(src)
-    except Exception:
-        src_fps = 0.0
-    if src_fps <= 0 or abs(src_fps - float(fps)) > 0.15:
-        cmd += ["-vf", f"fps={fps}"]
-    else:
-        # Keep source frames. Re-encoding with CFR would fill timestamp gaps
-        # by duplicating frames, which later reads as jump cuts.
-        cmd += ["-vsync", "0"]
-    cmd += [
+        # Always normalize to constant frame rate. VFR inputs played with -vsync 0
+        # retain irregular PTS gaps that downstream readers resample into repeated frames.
+        "-vf", f"fps={fps}",
+        "-r", str(fps),
+        "-fps_mode", "cfr",
         "-c:v", "libx264", "-preset", "fast", "-crf", "15",
         "-pix_fmt", "yuv420p",
         str(tmp),
@@ -144,6 +136,7 @@ def prepare_avatar(
             "--driving", str(driving_dst),
             "--output", str(motion_dst),
             "--work-dir", str(motion_work),
+            "--fps", str(cfg["fps"]),
             "--driving-multiplier", str(cfg.get("driving_multiplier", 1.0)),
             "--driving-smooth-observation-variance",
             str(cfg.get("driving_smooth_observation_variance", 3e-7)),
