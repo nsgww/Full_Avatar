@@ -56,6 +56,7 @@ def speech_mix_weights(
     open_thr: float,
     min_silence: int,
     fade_frames: int,
+    min_speech: int = 3,
 ) -> tuple[np.ndarray, np.ndarray]:
     n = len(rms)
     silent = np.zeros(n, dtype=bool)
@@ -68,8 +69,21 @@ def speech_mix_weights(
             speaking = True
         silent[i] = not speaking
 
-    i = 0
     min_silence = max(1, int(min_silence))
+    min_speech = max(1, int(min_speech))
+    i = 0
+    while i < n:
+        if silent[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not silent[j]:
+            j += 1
+        if (j - i) < min_speech:
+            silent[i:j] = True
+        i = j
+
+    i = 0
     while i < n:
         if not silent[i]:
             i += 1
@@ -267,10 +281,10 @@ def main() -> None:
     parser.add_argument("--extra-margin", type=int, default=10)
     parser.add_argument("--parsing-mode", default="jaw")
     parser.add_argument("--loop-mode", default="pingpong", choices=["forward", "pingpong"])
-    parser.add_argument("--silence-close-rms", type=float, default=0.003)
-    parser.add_argument("--silence-open-rms", type=float, default=0.008)
+    parser.add_argument("--silence-close-rms", type=float, default=0.008)
+    parser.add_argument("--silence-open-rms", type=float, default=0.018)
     parser.add_argument("--silence-min-frames", type=int, default=3)
-    parser.add_argument("--silence-fade-frames", type=int, default=4)
+    parser.add_argument("--silence-fade-frames", type=int, default=3)
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -490,8 +504,29 @@ def main() -> None:
         min_silence=args.silence_min_frames,
         fade_frames=args.silence_fade_frames,
     )
+    mouth_roi = (slice(22, 84), slice(0, 256))
+    open_weights = speech_w.copy()
+    for i in range(1, target_frames - 1):
+        if open_weights[i] <= 0.001 or silent_mask[i]:
+            continue
+        prev_w, next_w = open_weights[i - 1], open_weights[i + 1]
+        if prev_w <= 0.001 and next_w >= 0.999:
+            ref_roi = blended_frames[i + 1][mouth_roi].astype(np.float32)
+        elif next_w <= 0.001 and prev_w >= 0.999:
+            ref_roi = blended_frames[i - 1][mouth_roi].astype(np.float32)
+        elif prev_w >= 0.999 and next_w >= 0.999:
+            ref_roi = 0.5 * (
+                blended_frames[i - 1][mouth_roi].astype(np.float32)
+                + blended_frames[i + 1][mouth_roi].astype(np.float32)
+            )
+        else:
+            continue
+        gen_roi = blended_frames[i][mouth_roi].astype(np.float32)
+        gen_deviation = np.abs(gen_roi - ref_roi).mean()
+        if gen_deviation > 1.4:
+            open_weights[i] = 0.0
     closed = 0
-    for i, weight in enumerate(speech_w):
+    for i, weight in enumerate(open_weights):
         if weight >= 0.999:
             continue
         ori = frame_cycle[i % len(frame_cycle)]
