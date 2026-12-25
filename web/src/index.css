@@ -507,6 +507,122 @@ button.ghost:hover:not(:disabled) {
   box-shadow: 0 1px 4px rgba(16, 24, 39, 0.1);
 }
 
+.url-row {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+
+.url-field {
+  flex: 1;
+}
+
+.ghost-btn {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(31, 95, 209, 0.25);
+  white-space: nowrap;
+}
+
+.ghost-btn:hover:not(:disabled) {
+  background: #dce9ff;
+  box-shadow: none;
+}
+
+.meeting-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.meeting-search {
+  flex: 1;
+}
+
+.meeting-count {
+  align-self: center;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.meeting-list {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.meeting-item {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: #f8fafd;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 14px;
+  color: var(--ink);
+  justify-content: stretch;
+}
+
+.meeting-item:hover {
+  background: #eef3fc;
+  box-shadow: none;
+}
+
+.meeting-item.selected {
+  background: var(--accent-soft);
+  border-color: rgba(31, 95, 209, 0.28);
+}
+
+.meeting-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.meeting-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meeting-meta {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tag-ok {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.tag-muted {
+  background: #eef2f9;
+  color: #667085;
+}
+
+.meeting-note {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
 @media (max-width: 860px) {
   .hero,
   .grid,

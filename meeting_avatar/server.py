@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from meeting_avatar.jobs import JOB_DIR, manager
@@ -16,6 +19,9 @@ from meeting_avatar.runtime import ROOT, ensure_env, load_runtime
 
 
 AVATAR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+TRANSCRIPTS_KEY = "transcripts_base_url"
+TRANSCRIPTS_URL_RE = re.compile(r"^https?://[^\s]+$")
+TRANSCRIPT_FILENAME_RE = re.compile(r"^[\w.\-]+$")
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv"}
 AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac"}
@@ -98,7 +104,86 @@ AB_KEYS = (
 def runtime_config() -> dict:
     cfg = load_runtime()
     values = {key: cfg[key] for key in AB_KEYS if key in cfg}
-    return {"ab": values, "config": cfg}
+    return {"ab": values, "transcripts_base_url": cfg.get(TRANSCRIPTS_KEY, ""), "config": cfg}
+
+
+@app.put("/api/config/transcripts")
+def update_transcripts_base(body: dict) -> dict:
+    value = (body.get(TRANSCRIPTS_KEY) or "").strip()
+    if value and not TRANSCRIPTS_URL_RE.match(value):
+        raise HTTPException(400, "接口地址必须是 http:// 或 https:// 开头，例如 http://192.168.1.10:9000")
+    value = value.rstrip("/")
+    cfg_path = ROOT / "configs" / "runtime.json"
+    try:
+        with cfg_path.open("r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception as exc:
+        raise HTTPException(500, f"读取配置失败: {exc}")
+    cfg[TRANSCRIPTS_KEY] = value
+    try:
+        with cfg_path.open("w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except Exception as exc:
+        raise HTTPException(500, f"写入配置失败: {exc}")
+    return {TRANSCRIPTS_KEY: value}
+
+
+def _transcripts_base() -> str:
+    base = (load_runtime().get(TRANSCRIPTS_KEY) or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(400, "请先在界面设置转写服务接口地址（例如 http://192.168.1.10:9000）")
+    return base
+
+
+def _proxy_get(url: str, accept: str = "application/json"):
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "MeetingAvatar/0.2"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read()
+            content_type = resp.headers.get("Content-Type", "application/json; charset=utf-8")
+            return body, content_type
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:400] or exc.reason
+        raise HTTPException(exc.code, f"转写服务返回错误: {detail}")
+    except urllib.error.URLError as exc:
+        raise HTTPException(502, f"无法连接转写服务 {url}: {exc.reason}")
+    except Exception as exc:
+        raise HTTPException(502, f"请求转写服务失败: {exc}")
+
+
+@app.get("/api/transcripts")
+def transcripts_list(limit: int = 50, offset: int = 0, q: str = ""):
+    base = _transcripts_base()
+    limit = max(1, min(int(limit), 200))
+    offset = max(0, int(offset))
+    query = urllib.parse.urlencode({"limit": limit, "offset": offset, **({"q": q} if q else {})})
+    body, _ = _proxy_get(f"{base}/v1/transcripts?{query}")
+    try:
+        return json.loads(body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(502, "转写服务返回了无法解析的列表数据")
+
+
+@app.get("/api/transcripts/{filename}/summary")
+def transcript_summary(filename: str):
+    if not TRANSCRIPT_FILENAME_RE.match(filename):
+        raise HTTPException(400, "invalid filename")
+    base = _transcripts_base()
+    body, _ = _proxy_get(f"{base}/v1/transcripts/{urllib.parse.quote(filename)}/summary")
+    try:
+        return json.loads(body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(502, "转写服务返回了无法解析的纪要数据")
+
+
+@app.get("/api/transcripts/{filename}/text")
+def transcript_text(filename: str):
+    if not TRANSCRIPT_FILENAME_RE.match(filename):
+        raise HTTPException(400, "invalid filename")
+    base = _transcripts_base()
+    body, content_type = _proxy_get(f"{base}/v1/transcripts/{urllib.parse.quote(filename)}?format=text", accept="text/plain")
+    return Response(content=body, media_type="text/plain; charset=utf-8")
 
 
 @app.put("/api/config/ab")

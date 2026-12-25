@@ -31,3 +31,34 @@ export interface DemoAssets {
   portrait_url: string
   driving_url: string
 }
+
+export interface MeetingSpeaker {
+  id: string
+  utterances: number | null
+}
+
+export interface Meeting {
+  id: string
+  filename: string
+  title: string
+  source: string
+  bytes?: number
+  mtime?: number
+  mtime_iso?: string
+  line_count?: number
+  speaker_count?: number
+  speakers?: MeetingSpeaker[]
+  has_summary?: boolean
+  summary_provider?: string | null
+  preview?: string
+  summary_preview?: string
+  transcript_url?: string
+  summary_url?: string
+}
+
+export interface TranscriptSummary {
+  filename: string
+  summary: string
+  text?: string
+  provider?: string
+}

@@ -4,13 +4,16 @@ import {
   fetchAvatars,
   fetchConfig,
   fetchDemo,
+  fetchTranscriptSummary,
+  fetchTranscripts,
   fetchJob,
   fetchJobs,
   submitPrepare,
   submitSpeak,
+  updateTranscriptsBase,
   updateAb,
 } from './api'
-import type { Avatar, Job } from './types'
+import type { Avatar, Job, Meeting } from './types'
 
 type AbValue = string | number | boolean
 type AbKey = 'use_float16' | 'parsing_mode' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
@@ -60,6 +63,13 @@ const TYPE_LABEL: Record<Job['type'], string> = {
   speak: '播报纪要',
 }
 
+const SOURCE_LABEL: Record<string, string> = {
+  multicast: '组播',
+  stream: '本机麦克风',
+  local_mic: '板载麦克风',
+  offline: '文件转写',
+}
+
 function isActive(job: Job | null): boolean {
   return Boolean(job && (job.status === 'queued' || job.status === 'running'))
 }
@@ -81,6 +91,14 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [ab, setAb] = useState<Record<string, AbValue>>({})
   const [abBusy, setAbBusy] = useState(false)
+  const [transcriptsBase, setTranscriptsBase] = useState('')
+  const [transcriptsBaseDraft, setTranscriptsBaseDraft] = useState('')
+  const [meetings, setMeetings] = useState<Meeting[]>([])
+  const [meetingTotal, setMeetingTotal] = useState(0)
+  const [meetingQuery, setMeetingQuery] = useState('')
+  const [meetingError, setMeetingError] = useState('')
+  const [meetingLoading, setMeetingLoading] = useState(false)
+  const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null)
 
   const selectedAvatar = useMemo(
     () => avatars.find((item) => item.avatar_id === avatarId) ?? null,
@@ -104,9 +122,55 @@ export default function App() {
       })
       .catch((err: Error) => setError(err.message))
     fetchConfig()
-      .then((cfg) => setAb(cfg.ab))
+      .then((cfg) => {
+        setAb(cfg.ab)
+        setTranscriptsBase(cfg.transcripts_base_url || '')
+        setTranscriptsBaseDraft(cfg.transcripts_base_url || '')
+      })
       .catch(() => setAb({}))
   }, [])
+
+  async function saveTranscriptsBase(): Promise<boolean> {
+    setMeetingError('')
+    const url = transcriptsBaseDraft.trim()
+    try {
+      const res = await updateTranscriptsBase(url)
+      setTranscriptsBase(res.transcripts_base_url)
+      setTranscriptsBaseDraft(res.transcripts_base_url)
+      return true
+    } catch (err) {
+      setMeetingError(err instanceof Error ? err.message : '接口地址保存失败')
+      return false
+    }
+  }
+
+  async function loadMeetings(query: string = meetingQuery) {
+    setMeetingLoading(true)
+    setMeetingError('')
+    try {
+      const res = await fetchTranscripts(query.trim(), 100)
+      setMeetings(res.meetings)
+      setMeetingTotal(res.total)
+    } catch (err) {
+      setMeetingError(err instanceof Error ? err.message : '获取会议列表失败')
+      setMeetings([])
+    } finally {
+      setMeetingLoading(false)
+    }
+  }
+
+  async function pickMeeting(meeting: Meeting) {
+    setSelectedMeeting(meeting)
+    setMeetingError('')
+    if (meeting.has_summary) {
+      try {
+        const res = await fetchTranscriptSummary(meeting.filename)
+        setMinutes(res.summary || res.text || '')
+      } catch (err) {
+        setMeetingError(err instanceof Error ? err.message : '获取纪要失败')
+      }
+    }
+  }
 
   async function changeAb(key: AbKey, value: AbValue) {
     setAbBusy(true)
@@ -357,6 +421,86 @@ export default function App() {
               生成播报成片
             </button>
           </form>
+        </section>
+
+        <section className="card wide">
+          <div className="card-head">
+            <h2>选择会议纪要</h2>
+            <span>从转写服务拉取会议列表，选中后自动填入播报文本</span>
+          </div>
+          <div className="url-row">
+            <label className="url-field">
+              转写服务地址
+              <input
+                value={transcriptsBaseDraft}
+                onChange={(e) => setTranscriptsBaseDraft(e.target.value)}
+                placeholder="http://192.168.1.10:9000"
+              />
+            </label>
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={async () => {
+                const ok = await saveTranscriptsBase()
+                if (ok) loadMeetings('')
+              }}
+            >
+              保存并加载
+            </button>
+          </div>
+          {transcriptsBase ? (
+            <>
+              <div className="meeting-toolbar">
+                <span className="muted meeting-count">共 {meetingTotal} 条</span>
+                <input
+                  className="meeting-search"
+                  value={meetingQuery}
+                  onChange={(e) => setMeetingQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadMeetings()
+                  }}
+                  placeholder="按文件名或内容预览搜索"
+                />
+                <button type="button" className="ghost-btn" onClick={() => loadMeetings()} disabled={meetingLoading}>
+                  {meetingLoading ? '加载中…' : '刷新'}
+                </button>
+              </div>
+              {meetingError ? <div className="banner error" role="alert">{meetingError}</div> : null}
+              <div className="meeting-list">
+                {meetings.length === 0 ? (
+                  <p className="muted">{meetingLoading ? '正在加载会议列表…' : '没有匹配的会议记录。'}</p>
+                ) : (
+                  meetings.map((meeting) => (
+                    <button
+                      type="button"
+                      key={meeting.id || meeting.filename}
+                      className={`meeting-item ${selectedMeeting?.filename === meeting.filename ? 'selected' : ''}`}
+                      onClick={() => pickMeeting(meeting)}
+                    >
+                      <span className="meeting-main">
+                        <span className="meeting-title">{meeting.title || meeting.filename}</span>
+                        <span className={`tag ${meeting.has_summary ? 'tag-ok' : 'tag-muted'}`}>
+                          {meeting.has_summary ? '有纪要' : '无纪要'}
+                        </span>
+                        <span className="tag tag-muted">{SOURCE_LABEL[meeting.source] || '其他'}</span>
+                      </span>
+                      <span className="meeting-meta">
+                        {meeting.mtime_iso || ''}
+                        {meeting.summary_preview ? ` · ${meeting.summary_preview.slice(0, 40)}` : ''}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+              {selectedMeeting ? (
+                <p className="muted meeting-note">
+                  已载入「{selectedMeeting.title || selectedMeeting.filename}」的纪要，可直接生成播报或先在上方编辑文本。
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="muted">请先填写转写服务接口地址并保存，之后即可浏览和选择会议。</p>
+          )}
         </section>
 
         <section className="card wide">

@@ -17,10 +17,11 @@
   "loop_temporal_smooth": 0.0,
   "loop_mode": "forward",
   "driving_multiplier": 1.0,
-  "driving_smooth_observation_variance": 1e-6,
+  "driving_smooth_observation_variance": 1e-06,
   "silence_close_rms": 0.008,
   "silence_open_rms": 0.018,
   "silence_min_frames": 3,
   "silence_fade_frames": 3,
+  "transcripts_base_url": "",
   "retries": 3
 }
