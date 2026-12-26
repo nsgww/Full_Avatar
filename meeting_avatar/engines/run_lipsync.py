@@ -442,11 +442,21 @@ def main() -> None:
         print(f"TIME masks={time.time() - t0:.2f}s frames={len(materials)}")
     material_cycle = expand_cycle(materials)
 
-    res_frame_list = []
     blended_frames = [None] * target_frames
     total = int(np.ceil(float(len(whisper_chunks)) / args.batch_size))
     blend_pool = ThreadPoolExecutor(max_workers=workers)
     blend_futs = []
+
+    rms = frame_rms(Path(args.audio), args.fps, target_frames)
+    speech_w, silent_mask = speech_mix_weights(
+        rms,
+        close_thr=args.silence_close_rms,
+        open_thr=args.silence_open_rms,
+        min_silence=args.silence_min_frames,
+        fade_frames=args.silence_fade_frames,
+    )
+    silent_mask &= rms < args.silence_open_rms
+    speech_w = np.where(silent_mask, 0.0, np.maximum(speech_w, 0.2)).astype(np.float32)
 
     def _blend_job(index: int, res_frame: np.ndarray):
         bbox = coord_cycle[index % len(coord_cycle)]
@@ -459,8 +469,13 @@ def main() -> None:
 
     t0 = time.time()
     produced = 0
+    skipped = 0
     for batch_start in tqdm(range(0, len(whisper_chunks), args.batch_size), total=total, desc="lipsync"):
         batch_end = min(batch_start + args.batch_size, len(whisper_chunks))
+        batch_weights = speech_w[batch_start:batch_end]
+        if not np.any(batch_weights > 0.001):
+            skipped += batch_end - batch_start
+            continue
         audio_feature_batch = whisper_chunks[batch_start:batch_end].to(
             device=device, dtype=weight_dtype
         )
@@ -477,24 +492,22 @@ def main() -> None:
                 f"latent={pred_latents.shape[0]} at {batch_start}:{batch_end}"
             )
         recon = vae.decode_latents(pred_latents)
-        for res_frame in recon:
-            if produced >= target_frames:
+        for offset, res_frame in enumerate(recon):
+            index = batch_start + offset
+            if index >= target_frames:
                 break
-            res_frame_list.append(res_frame)
+            if speech_w[index] <= 0.001:
+                continue
             # CPU blends the previous GPU batch while the next UNet batch runs.
-            blend_futs.append(blend_pool.submit(_blend_job, produced, np.array(res_frame, copy=True)))
+            blend_futs.append(blend_pool.submit(_blend_job, index, np.array(res_frame, copy=True)))
             produced += 1
-        if produced >= target_frames:
-            break
     if device.type == "cuda":
         torch.cuda.synchronize()
-    print(f"TIME unet={time.time() - t0:.2f}s frames={produced}")
+    print(f"TIME unet={time.time() - t0:.2f}s frames={produced} skipped={skipped}")
 
-    while produced < target_frames:
-        last = res_frame_list[-1]
-        res_frame_list.append(last)
-        blend_futs.append(blend_pool.submit(_blend_job, produced, np.array(last, copy=True)))
-        produced += 1
+    for i in range(target_frames):
+        if blended_frames[i] is None:
+            blended_frames[i] = frame_cycle[i % len(frame_cycle)]
 
     t0 = time.time()
     for fut in blend_futs:
@@ -503,16 +516,6 @@ def main() -> None:
     blend_pool.shutdown(wait=True)
     print(f"TIME blend_join={time.time() - t0:.2f}s")
 
-    rms = frame_rms(Path(args.audio), args.fps, target_frames)
-    speech_w, silent_mask = speech_mix_weights(
-        rms,
-        close_thr=args.silence_close_rms,
-        open_thr=args.silence_open_rms,
-        min_silence=args.silence_min_frames,
-        fade_frames=args.silence_fade_frames,
-    )
-    silent_mask &= rms < args.silence_open_rms
-    speech_w = np.where(silent_mask, 0.0, np.maximum(speech_w, 0.2)).astype(np.float32)
     open_weights = speech_w.copy()
     closed = 0
     for i, weight in enumerate(open_weights):
