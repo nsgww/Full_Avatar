@@ -152,11 +152,11 @@ class FFmpegFrameWriter:
         self.close()
 
 
-def encode_frames_bgr(frames, out_mp4: Path, fps: int, crf: int = 15) -> None:
+def encode_frames_bgr(frames, out_mp4: Path, fps: int, crf: int = 15, preset: str = "fast") -> None:
     if not frames:
         raise RuntimeError("no frames to encode")
     h, w = frames[0].shape[:2]
-    with FFmpegFrameWriter(out_mp4, w, h, fps, crf=crf) as writer:
+    with FFmpegFrameWriter(out_mp4, w, h, fps, crf=crf, preset=preset) as writer:
         for frame in frames:
             writer.write(frame)
 

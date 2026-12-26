@@ -285,6 +285,7 @@ def main() -> None:
     parser.add_argument("--silence-open-rms", type=float, default=0.018)
     parser.add_argument("--silence-min-frames", type=int, default=3)
     parser.add_argument("--silence-fade-frames", type=int, default=3)
+    parser.add_argument("--encode-preset", default="fast")
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -533,7 +534,7 @@ def main() -> None:
     silent = work_dir / "silent.mp4"
     t0 = time.time()
     h, w = blended_frames[0].shape[:2]
-    with FFmpegFrameWriter(silent, w, h, args.fps, crf=18) as writer:
+    with FFmpegFrameWriter(silent, w, h, args.fps, crf=18, preset=args.encode_preset) as writer:
         for frame in blended_frames:
             writer.write(frame)
     mux_aligned(silent, Path(args.audio), output, args.fps, target_frames)

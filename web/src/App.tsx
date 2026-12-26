@@ -16,7 +16,7 @@ import {
 import type { Avatar, Job, Meeting } from './types'
 
 type AbValue = string | number | boolean
-type AbKey = 'use_float16' | 'parsing_mode' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
+type AbKey = 'use_float16' | 'parsing_mode' | 'encode_preset' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
 
 const AB_OPTIONS: { key: AbKey; label: string; hint: string; values: { value: AbValue; label: string }[] }[] = [
   {
@@ -30,6 +30,12 @@ const AB_OPTIONS: { key: AbKey; label: string; hint: string; values: { value: Ab
     label: '面部解析',
     hint: '对比下颌贴合效果',
     values: [{ value: 'jaw', label: 'jaw' }, { value: 'raw', label: 'raw' }, { value: 'neck', label: 'neck' }],
+  },
+  {
+    key: 'encode_preset',
+    label: '编码速度',
+    hint: '开发板上可调 fast/veryfast 提速',
+    values: [{ value: 'fast', label: 'fast' }, { value: 'veryfast', label: 'veryfast' }, { value: 'ultrafast', label: 'ultrafast' }],
   },
   {
     key: 'loop_temporal_smooth',

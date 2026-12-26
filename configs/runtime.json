@@ -6,6 +6,7 @@
   "tts_voice": "zh-CN-YunyangNeural",
   "use_float16": true,
   "batch_size": 8,
+  "encode_preset": "fast",
   "cpu_workers": 0,
   "tts_workers": 4,
   "extra_margin": 10,

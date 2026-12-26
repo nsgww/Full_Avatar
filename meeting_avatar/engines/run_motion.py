@@ -198,6 +198,7 @@ def main() -> None:
     parser.add_argument("--driving-multiplier", type=float, default=1.0)
     parser.add_argument("--driving-smooth-observation-variance", type=float, default=3e-7)
     parser.add_argument("--loop-fade", type=int, default=12)
+    parser.add_argument("--use-half-precision", default="true")
     args = parser.parse_args()
 
     root = Path(os.environ["MEETING_AVATAR_ROOT"])
@@ -238,12 +239,16 @@ def main() -> None:
         animation_region="all",
     )
     inference_cfg = partial_fields(InferenceConfig, anim.__dict__)
+    import torch
+
+    use_half = str(args.use_half_precision).lower() in ("1", "true", "yes") and torch.cuda.is_available()
     inference_cfg.flag_keep_source_lip = False
     inference_cfg.flag_normalize_lip = False
     inference_cfg.flag_force_close_lip = True
     inference_cfg.flag_lock_lower_face = True
     inference_cfg.flag_keep_source_scale = True
     inference_cfg.flag_lip_retargeting = False
+    inference_cfg.flag_use_half_precision = use_half
     crop_cfg = partial_fields(CropConfig, anim.__dict__)
 
     pipeline = LivePortraitPipeline(inference_cfg=inference_cfg, crop_cfg=crop_cfg)

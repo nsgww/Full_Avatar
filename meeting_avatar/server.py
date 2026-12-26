@@ -92,6 +92,7 @@ def health() -> dict:
 AB_KEYS = (
     "use_float16",
     "parsing_mode",
+    "encode_preset",
     "silence_close_rms",
     "silence_open_rms",
     "loop_temporal_smooth",
@@ -202,6 +203,9 @@ def update_ab(body: dict) -> dict:
         if key == "parsing_mode":
             if value not in {"raw", "jaw", "neck"}:
                 raise HTTPException(400, "parsing_mode 只能是 raw / jaw / neck")
+        elif key == "encode_preset":
+            if value not in {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}:
+                raise HTTPException(400, "encode_preset 只能是 ultrafast/superfast/veryfast/faster/fast/medium")
         elif key == "silence_close_rms" or key == "silence_open_rms":
             if not isinstance(value, (int, float)) or not 0 <= value <= 1:
                 raise HTTPException(400, f"{key} 必须是 0~1 的数字")
