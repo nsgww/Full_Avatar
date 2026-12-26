@@ -7,6 +7,7 @@
   "use_float16": true,
   "batch_size": 8,
   "encode_preset": "fast",
+  "encode_codec": "libx264",
   "cpu_workers": 0,
   "tts_workers": 4,
   "extra_margin": 10,

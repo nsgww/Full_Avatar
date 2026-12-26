@@ -98,9 +98,12 @@ def write_png_frames(frames, frame_dir: Path) -> List[str]:
 
 
 class FFmpegFrameWriter:
-    def __init__(self, out_mp4: Path, width: int, height: int, fps: int, crf: int = 15, preset: str = "fast"):
+    def __init__(self, out_mp4: Path, width: int, height: int, fps: int, crf: int = 15, preset: str = "fast", codec: str = "libx264"):
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         self.out_mp4 = out_mp4
+        encode_args = ["-c:v", codec]
+        if codec in ("libx264", "libx265"):
+            encode_args += ["-preset", preset, "-crf", str(crf), "-threads", str(cpu_workers())]
         self.proc = subprocess.Popen(
             [
                 "ffmpeg", "-y", "-v", "error",
@@ -110,10 +113,7 @@ class FFmpegFrameWriter:
                 "-r", str(fps),
                 "-i", "pipe:0",
                 "-an",
-                "-c:v", "libx264",
-                "-preset", preset,
-                "-crf", str(crf),
-                "-threads", str(cpu_workers()),
+                *encode_args,
                 "-pix_fmt", "yuv420p",
                 str(out_mp4),
             ],
@@ -152,11 +152,11 @@ class FFmpegFrameWriter:
         self.close()
 
 
-def encode_frames_bgr(frames, out_mp4: Path, fps: int, crf: int = 15, preset: str = "fast") -> None:
+def encode_frames_bgr(frames, out_mp4: Path, fps: int, crf: int = 15, preset: str = "fast", codec: str = "libx264") -> None:
     if not frames:
         raise RuntimeError("no frames to encode")
     h, w = frames[0].shape[:2]
-    with FFmpegFrameWriter(out_mp4, w, h, fps, crf=crf, preset=preset) as writer:
+    with FFmpegFrameWriter(out_mp4, w, h, fps, crf=crf, preset=preset, codec=codec) as writer:
         for frame in frames:
             writer.write(frame)
 

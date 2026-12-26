@@ -16,7 +16,7 @@ import {
 import type { Avatar, Job, Meeting } from './types'
 
 type AbValue = string | number | boolean
-type AbKey = 'use_float16' | 'parsing_mode' | 'encode_preset' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
+type AbKey = 'use_float16' | 'parsing_mode' | 'encode_preset' | 'encode_codec' | 'loop_temporal_smooth' | 'silence_close_rms' | 'silence_open_rms'
 
 const AB_OPTIONS: { key: AbKey; label: string; hint: string; values: { value: AbValue; label: string }[] }[] = [
   {
@@ -36,6 +36,12 @@ const AB_OPTIONS: { key: AbKey; label: string; hint: string; values: { value: Ab
     label: '编码速度',
     hint: '开发板上可调 fast/veryfast 提速',
     values: [{ value: 'fast', label: 'fast' }, { value: 'veryfast', label: 'veryfast' }, { value: 'ultrafast', label: 'ultrafast' }],
+  },
+  {
+    key: 'encode_codec',
+    label: '编码器',
+    hint: 'Jetson 板可选 h264_nvmpi 硬件编码',
+    values: [{ value: 'libx264', label: 'x264 软编' }, { value: 'h264_nvmpi', label: 'nvmpi 硬编' }, { value: 'h264_nvenc', label: 'nvenc 硬编' }],
   },
   {
     key: 'loop_temporal_smooth',

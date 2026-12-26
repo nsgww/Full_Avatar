@@ -286,9 +286,11 @@ def main() -> None:
     parser.add_argument("--silence-min-frames", type=int, default=3)
     parser.add_argument("--silence-fade-frames", type=int, default=3)
     parser.add_argument("--encode-preset", default="fast")
+    parser.add_argument("--encode-codec", default="libx264")
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
+    torch.backends.cudnn.benchmark = True
     t_all = time.time()
     print(f"LIPSYNC cpu_workers={workers} batch_size={args.batch_size}")
 
@@ -534,7 +536,7 @@ def main() -> None:
     silent = work_dir / "silent.mp4"
     t0 = time.time()
     h, w = blended_frames[0].shape[:2]
-    with FFmpegFrameWriter(silent, w, h, args.fps, crf=18, preset=args.encode_preset) as writer:
+    with FFmpegFrameWriter(silent, w, h, args.fps, crf=18, preset=args.encode_preset, codec=args.encode_codec) as writer:
         for frame in blended_frames:
             writer.write(frame)
     mux_aligned(silent, Path(args.audio), output, args.fps, target_frames)

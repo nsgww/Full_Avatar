@@ -98,6 +98,7 @@ def build_loop(avatar_id: str, progress: ProgressFn = None) -> Path:
             "--fade", str(cfg.get("loop_fade", 0)),
             "--temporal-smooth", str(cfg.get("loop_temporal_smooth", 0.0)),
             "--encode-preset", str(cfg.get("encode_preset", "fast")),
+            "--encode-codec", str(cfg.get("encode_codec", "libx264")),
         ],
         times=int(cfg.get("retries", 3)),
         label="build-loop",
@@ -240,6 +241,7 @@ def speak(
             "--silence-min-frames", str(cfg.get("silence_min_frames", 1)),
             "--silence-fade-frames", str(cfg.get("silence_fade_frames", 1)),
             "--encode-preset", str(cfg.get("encode_preset", "fast")),
+            "--encode-codec", str(cfg.get("encode_codec", "libx264")),
         ]
         if cfg.get("use_float16"):
             lip_cmd.append("--use-float16")

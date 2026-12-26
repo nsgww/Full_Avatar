@@ -156,6 +156,7 @@ def main() -> None:
     parser.add_argument("--fade", type=int, default=0)
     parser.add_argument("--temporal-smooth", type=float, default=0.0)
     parser.add_argument("--encode-preset", default="fast")
+    parser.add_argument("--encode-codec", default="libx264")
     args = parser.parse_args()
 
     workers = apply_cpu_runtime(opencv_threads=1)
@@ -171,7 +172,7 @@ def main() -> None:
     looped = frames
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    encode_frames_bgr(looped, out, args.fps, crf=15, preset=args.encode_preset)
+    encode_frames_bgr(looped, out, args.fps, crf=15, preset=args.encode_preset, codec=args.encode_codec)
     wrap = frame_delta(looped[-1], looped[0])
     print(
         f"LOOP frames_in={len(frames)} window={start}:{end} "
